@@ -66,7 +66,7 @@ describe('POST /api/ai/chat — whose key answers', () => {
     vi.unstubAllEnvs();
   });
 
-  const urls = () => fetchSpy.mock.calls.map(([u]) => String(u));
+  const urls = (): string[] => (fetchSpy.mock.calls as unknown[][]).map(([u]) => String(u));
 
   it('answers a free gym from the built-in coach, never on the platform keys', async () => {
     const owner = await makeGym({ plan: 'free' });
