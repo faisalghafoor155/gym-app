@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
-import { Users, CreditCard, CalendarCheck, MessageCircle } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Users, CreditCard, CalendarCheck, MessageCircle, ArrowLeft } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
 
 const FEATURES = [
@@ -62,8 +63,27 @@ export default function AuthShell({ children }: { children: ReactNode }) {
         </p>
       </aside>
 
-      <main className="flex-1 flex items-center justify-center p-4 sm:p-8">
+      <main className="flex-1 flex flex-col items-center justify-center gap-6 p-4 sm:p-8 relative">
+        {/* The desktop app has no front page to go back to. */}
+        {!window.electronAPI?.isElectron && (
+          <Link to="/"
+            className="self-start lg:absolute lg:top-6 lg:left-8 inline-flex items-center gap-1.5 text-sm font-medium text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200">
+            <ArrowLeft size={16} /> {t('Home')}
+          </Link>
+        )}
         {children}
+        {/* Below lg the brand panel is gone, so the same four points sit
+            under the card as a compact grid: a phone still learns what the
+            app is for, after the form rather than in front of it. */}
+        <ul className="lg:hidden w-full max-w-md grid grid-cols-2 gap-2.5">
+          {FEATURES.map(({ icon: Icon, title }) => (
+            <li key={title}
+              className="flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/70 dark:bg-slate-900/70 px-3 py-2.5 text-xs font-medium text-slate-600 dark:text-slate-300">
+              <Icon size={15} className="text-blue-600 dark:text-blue-400 shrink-0" />
+              {t(title)}
+            </li>
+          ))}
+        </ul>
       </main>
     </div>
   );
