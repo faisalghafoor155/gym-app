@@ -5,6 +5,7 @@ import jwt from "jsonwebtoken";
 import prisma from "../db.js";
 import { SESSION_COOKIE } from "../services/session.js";
 import type { JwtPayload } from "../types.js";
+import { isPlatformAdmin } from "../services/platformAdmin.js";
 
 /**
  * Whether this request is one a suspended gym is still allowed to make.
@@ -104,7 +105,11 @@ export const requireAuth = async (
     // the billing router, where `req.path` is the route-relative "/" and would
     // never match a prefix test. `baseUrl` would work too; `originalUrl` is
     // the one that still reads correctly if this is ever mounted app-wide.
-    if (user.gym.suspendedAt && !isBillingRequest(req)) {
+    //
+    // The platform operator is never stopped either: their gym is where every
+    // other gym is approved, verified and resumed from, so locking it would
+    // leave nobody able to let anyone back in — including themselves.
+    if (user.gym.suspendedAt && !isBillingRequest(req) && !isPlatformAdmin(user)) {
       res.status(403).json({
         error:
           user.gym.suspendedReason ??

@@ -101,13 +101,34 @@ const sessionInclude = {
  * next request — which reads as a broken app rather than a suspended one. The
  * refusal has to happen where the session is created.
  *
- * Returns true when it has answered, so each caller can stop.
+ * The platform operator is the exception, for any reason the gym was held —
+ * awaiting approval, an overdue invoice, anything. Their gym is where every
+ * other gym is approved, verified and resumed from, so a hold on it would
+ * leave nobody able to lift it. Their own hold is lifted here, as they sign
+ * in, so the gym is back to normal rather than merely let through.
+ *
+ * Resolves true when it has answered, so each caller can stop.
  */
-const refusedForSuspension = (
+const refusedForSuspension = async (
   res: Response,
-  gym: { suspendedAt: Date | null; suspendedReason: string | null },
-): boolean => {
+  user: {
+    email: string | null;
+    role: string;
+    emailVerifiedAt: Date | null;
+    gym: { id: string; suspendedAt: Date | null; suspendedReason: string | null };
+  },
+): Promise<boolean> => {
+  const { gym } = user;
   if (!gym.suspendedAt) return false;
+  if (isPlatformAdmin(user)) {
+    await prisma.gym.update({
+      where: { id: gym.id },
+      data: { suspendedAt: null, suspendedReason: null },
+    });
+    gym.suspendedAt = null;
+    gym.suspendedReason = null;
+    return false;
+  }
   res.status(403).json({
     error:
       gym.suspendedReason ??
@@ -346,27 +367,9 @@ export const login = async (
       res.status(403).json({ error: 'This account has been deactivated' });
       return;
     }
-    // The operator's own gym is held for approval like any other signup, and
-    // the operator is the only one who can approve it — but cannot reach the
-    // Platform page to do so while it is held. A verified owner on
-    // PLATFORM_ADMIN_EMAILS is the person approval exists to ask, so their own
-    // pending gym is let through here. Only the pending hold: a gym suspended
-    // for any other reason stays suspended.
-    if (
-      user.gym.suspendedAt &&
-      user.gym.suspendedReason === PENDING_APPROVAL_REASON &&
-      isPlatformAdmin(user)
-    ) {
-      await prisma.gym.update({
-        where: { id: user.gym.id },
-        data: { suspendedAt: null, suspendedReason: null },
-      });
-      user.gym.suspendedAt = null;
-      user.gym.suspendedReason = null;
-    }
     // Checked before the second factor is even offered: making somebody find
     // their authenticator app to reach a refusal helps nobody.
-    if (refusedForSuspension(res, user.gym)) return;
+    if (await refusedForSuspension(res, user)) return;
     if (user.twoFactorEnabled) {
       res.json(startTwoFactorChallenge(user));
       return;
@@ -444,7 +447,7 @@ export const verifyTwoFactorLogin = async (
     // Checked again rather than trusted from the first step: the challenge is
     // valid for ten minutes, which is long enough for a gym to be suspended in
     // between, and this is the call that actually issues the cookie.
-    if (refusedForSuspension(res, user.gym)) return;
+    if (await refusedForSuspension(res, user)) return;
 
     await prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
     res.json(startSession(res, user));
@@ -482,7 +485,7 @@ export const googleAuth = async (
       return;
     }
     // Suspension applies to every way in, or it applies to none of them.
-    if (refusedForSuspension(res, user.gym)) return;
+    if (await refusedForSuspension(res, user)) return;
     // 2FA applies here too — Google verifying the password side does not
     // prove possession of the authenticator, and skipping it would make the
     // second factor optional for anyone who links a Google account.
@@ -667,7 +670,7 @@ export const acceptInvite = async (
 
     // The invite was issued before the gym was suspended, and accepting it
     // would otherwise mint a session that fails on the next request.
-    if (refusedForSuspension(res, user.gym)) return;
+    if (await refusedForSuspension(res, user)) return;
 
     res.json(startSession(res, user));
   } catch (err) {
