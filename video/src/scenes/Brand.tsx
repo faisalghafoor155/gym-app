@@ -31,7 +31,7 @@ export const Intro = ({ duration }: { duration: number }) => {
           fontSize: 140, fontWeight: 800, color: C.white, letterSpacing: -5,
           opacity: title, transform: `translateY(${(1 - title) * 40}px)`,
         }}>
-          GymPro
+          GymFlow
         </div>
         <div style={{
           fontSize: 40, color: '#cbd5e1', fontWeight: 500, marginTop: -20,
@@ -87,7 +87,7 @@ export const Outro = ({
           transform: `scale(${0.85 + cta * 0.15})`,
           boxShadow: `0 20px 70px rgba(37, 99, 235, ${glow})`,
         }}>
-          Start with GymPro today
+          Start with GymFlow today
         </div>
       </AbsoluteFill>
     </SceneFrame>

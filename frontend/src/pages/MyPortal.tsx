@@ -15,6 +15,7 @@ import MyChallenges from '../components/portal/MyChallenges';
 import MyCheckInCode from '../components/portal/MyCheckInCode';
 import { MyMemberships, MyPayments, MyPurchases } from '../components/portal/MyHistory';
 import MyProfileForm from '../components/portal/MyProfileForm';
+import MyMotivation from '../components/portal/MyMotivation';
 import ProgressPanel from '../components/progress/ProgressPanel';
 import MyPlans from '../components/portal/MyPlans';
 import { useAuth } from '../context/AuthContext';
@@ -249,6 +250,13 @@ export default function MyPortal() {
       {tab === 'overview' && (
       <div className="space-y-5">
       
+      <MyMotivation
+        name={member.name}
+        membership={membership}
+        attendance={attendance}
+        onCheckIn={() => setTab('checkin')}
+      />
+
       {/* Membership status card */}
       <Card className="p-5">
         <div className="flex items-start gap-4">

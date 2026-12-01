@@ -26,6 +26,7 @@ import { PageLoader, Spinner } from './components/ui';
  * and having the whole app sit behind the login screen is what made the first
  * paint expensive to begin with.
  */
+const Landing = lazy(() => import('./pages/Landing'));
 const Login = lazy(() => import('./pages/Login'));
 const Register = lazy(() => import('./pages/Register'));
 const ForgotPassword = lazy(() => import('./pages/ForgotPassword'));
@@ -193,7 +194,13 @@ function AppRoutes() {
       {/* Opened by a member's phone from the gym's check-in QR. Handles its own
           sign-in redirect so the scan survives a trip through /login. */}
       <Route path="/checkin" element={<QrCheckin />} />
-      <Route path="/" element={<HomeRedirect />} />
+      {/* Signed out, "/" is the public front page — except in the desktop app,
+          which is already installed and only needs the sign-in form. */}
+      <Route path="/" element={
+        isAuth ? <HomeRedirect />
+          : window.electronAPI?.isElectron ? <Navigate to="/login" replace />
+          : <Landing />
+      } />
       <Route
         path="/*"
         element={

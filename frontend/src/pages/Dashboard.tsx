@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import Badge from '../components/Badge';
 import CelebrationsCard from '../components/dashboard/CelebrationsCard';
+import SetupChecklist from '../components/dashboard/SetupChecklist';
 import LowStockCard from '../components/dashboard/LowStockCard';
 import MaintenanceCard from '../components/dashboard/MaintenanceCard';
 import SatisfactionCard from '../components/dashboard/SatisfactionCard';
@@ -175,6 +176,14 @@ export default function Dashboard() {
           </div>
         </div>
       </div>
+
+      {isOwner && gym?.id && (
+        <SetupChecklist
+          gymId={gym.id}
+          hasMembers={hasMembers}
+          hasCheckIns={stats.todayAttendance > 0 || stats.attendanceByDay.some(d => d.count > 0)}
+        />
+      )}
 
       {/* An empty gym has no stats worth drawing — one instruction beats a
           wall of zeroes and blank charts. */}
