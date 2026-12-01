@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import prisma from '../../src/db.js';
 import { makeGym, resetDb } from '../helpers.js';
@@ -30,9 +30,9 @@ import {
 beforeEach(resetDb);
 
 /** A gym with billing started, on a paid tier. */
-const billedGym = async (opts: { plan?: 'basic' | 'pro'; graceDays?: number } = {}) => {
-  const { plan = 'basic', graceDays } = opts;
-  const owner = await makeGym({ plan });
+const billedGym = async (opts: { plan?: 'basic' | 'pro'; graceDays?: number; email?: string } = {}) => {
+  const { plan = 'basic', graceDays, email } = opts;
+  const owner = await makeGym({ plan, email, emailVerified: email !== undefined });
   const sub = await ensureSubscription(owner.gymId, plan, { graceDays });
   return { ...owner, subscriptionId: sub.id };
 };
@@ -189,6 +189,37 @@ describe('a gym that has not paid', () => {
     expect(run.suspended).toBe(0);
     expect(run.alreadySuspended).toBe(1);
     expect((await gymRow(gym.gymId)).suspendedReason).toBe('Court order');
+  });
+});
+
+// The operator runs the platform from their own gym's login; billing it would
+// lock out the one person who lets every other gym back in.
+describe("the platform operator's own gym", () => {
+  beforeEach(() => { process.env.PLATFORM_ADMIN_EMAILS = 'boss@example.com'; });
+  afterEach(() => { delete process.env.PLATFORM_ADMIN_EMAILS; });
+
+  it('is never invoiced', async () => {
+    const boss = await billedGym({ email: 'boss@example.com' });
+    const other = await billedGym();
+
+    await runSubscriptionBilling();
+
+    expect(await openInvoices(boss.gymId)).toHaveLength(0);
+    expect(await openInvoices(other.gymId)).toHaveLength(1);
+  });
+
+  it('is never suspended for an invoice left over from before', async () => {
+    const boss = await billedGym({ email: 'boss@example.com', graceDays: 7 });
+    await issueInvoiceIfDue(boss.subscriptionId, new Date());
+    await prisma.subscriptionInvoice.updateMany({
+      where: { gymId: boss.gymId, status: 'open' },
+      data: { dueDate: addDays(new Date(), -30) },
+    });
+
+    const run = await runSubscriptionBilling();
+
+    expect(run.suspended).toBe(0);
+    expect((await gymRow(boss.gymId)).suspendedAt).toBeNull();
   });
 });
 

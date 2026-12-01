@@ -1,3 +1,5 @@
+import prisma from '../db.js';
+
 /**
  * Who runs the whole product, as opposed to one gym.
  *
@@ -32,3 +34,29 @@ export const isPlatformAdmin = (user: {
   emailVerifiedAt?: Date | null;
 }): boolean =>
   user.role === 'owner' && !!user.emailVerifiedAt && isOperatorEmail(user.email);
+
+/**
+ * The gyms the platform operator owns.
+ *
+ * The operator runs the product from their own gym's login, so that gym is
+ * never billed, chased or suspended for non-payment: locking it would lock out
+ * the one person who approves, verifies and resumes everybody else. The same
+ * test as `isPlatformAdmin` — an owner on the list with a verified address —
+ * so typing an operator address into the sign-up form earns nothing.
+ */
+export const operatorGymIds = async (): Promise<Set<string>> => {
+  const emails = (process.env.PLATFORM_ADMIN_EMAILS ?? '')
+    .split(',')
+    .map(e => e.trim().toLowerCase())
+    .filter(Boolean);
+  if (emails.length === 0) return new Set();
+  const owners = await prisma.user.findMany({
+    where: {
+      role: 'owner',
+      emailVerifiedAt: { not: null },
+      email: { in: emails, mode: 'insensitive' as const },
+    },
+    select: { gymId: true },
+  });
+  return new Set(owners.map(o => o.gymId));
+};

@@ -7,6 +7,7 @@ import {
   addDays,
   issueInvoiceIfDue,
 } from "../services/billing.js";
+import { operatorGymIds } from "../services/platformAdmin.js";
 
 /**
  * The daily billing sweep: issue what is due, stop what has not been paid.
@@ -49,10 +50,11 @@ export interface BillingRun {
  * job isolates each member.
  */
 const issueDue = async (now: Date): Promise<{ due: number; issued: number; failed: number }> => {
-  const subs = await prisma.gymSubscription.findMany({
+  const operator = await operatorGymIds();
+  const subs = (await prisma.gymSubscription.findMany({
     where: { active: true },
     select: { id: true, gymId: true },
-  });
+  })).filter(s => !operator.has(s.gymId));
 
   let issued = 0;
   let failed = 0;
@@ -175,8 +177,11 @@ const chaseUnpaid = async (
     },
   });
 
+  const operator = await operatorGymIds();
   for (const invoice of open) {
     if (invoice.gym.suspendedAt) continue;
+    // An invoice left over from before the operator's gym was exempted.
+    if (operator.has(invoice.gymId)) continue;
 
     const due = noticeDueFor(invoice, now);
     if (due === null) continue;
@@ -267,7 +272,12 @@ const suspendOverdue = async (
   let alreadySuspended = 0;
   let failed = 0;
 
+  const operator = await operatorGymIds();
   for (const invoice of overdue) {
+    // The operator's own gym is never stopped for non-payment: it is where
+    // every other gym is approved and resumed from.
+    if (operator.has(invoice.gymId)) continue;
+
     // Grace is per subscription: an account a human is already chasing should
     // not be cut off at the same hour as one that has simply vanished.
     if (addDays(invoice.dueDate, invoice.subscription.graceDays) > now) continue;

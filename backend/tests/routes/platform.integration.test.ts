@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import prisma from '../../src/db.js';
 import { PENDING_APPROVAL_REASON } from '../../src/controllers/authController.js';
+import { OVERDUE_SUSPENSION_REASON } from '../../src/services/billing.js';
 import { addMember, api, makeGym, resetDb } from '../helpers.js';
 import { signGymApprovalToken } from '../../src/services/gymApproval.js';
 import { signGymCheckinToken } from '../../src/services/gymCheckin.js';
@@ -128,14 +129,39 @@ describe('/api/platform', () => {
       expect((await prisma.gym.findUnique({ where: { id: boss.gymId } }))?.suspendedAt).not.toBeNull();
     });
 
-    it('is not lifted when suspended for a reason other than approval', async () => {
+    // The operator approves, verifies and resumes every other gym from this
+    // login, so no hold on their own gym — overdue billing included — may
+    // lock them out of it.
+    it('is lifted whatever the reason, an overdue invoice included', async () => {
       const boss = await makeGym({ email: 'boss@example.com', emailVerified: true });
       await prisma.gym.update({
         where: { id: boss.gymId },
-        data: { suspendedAt: new Date(), suspendedReason: 'Unpaid since March' },
+        data: { suspendedAt: new Date(), suspendedReason: OVERDUE_SUSPENSION_REASON },
       });
 
-      expect((await login('boss@example.com')).status).toBe(403);
+      expect((await login('boss@example.com')).status).toBe(200);
+      expect((await prisma.gym.findUnique({ where: { id: boss.gymId } }))?.suspendedAt).toBeNull();
+    });
+
+    it('lets an operator already signed in keep working while their gym is held', async () => {
+      const boss = await makeGym({ email: 'boss@example.com', emailVerified: true });
+      await prisma.gym.update({
+        where: { id: boss.gymId },
+        data: { suspendedAt: new Date(), suspendedReason: OVERDUE_SUSPENSION_REASON },
+      });
+
+      expect((await api().get('/api/platform/gyms').set('Cookie', boss.cookie)).status).toBe(200);
+    });
+
+    it('still stops an ordinary owner whose gym is overdue', async () => {
+      const owner = await makeGym({ emailVerified: true });
+      await prisma.gym.update({
+        where: { id: owner.gymId },
+        data: { suspendedAt: new Date(), suspendedReason: OVERDUE_SUSPENSION_REASON },
+      });
+
+      expect((await login(owner.email)).status).toBe(403);
+      expect((await api().get('/api/members').set('Cookie', owner.cookie)).status).toBe(403);
     });
 
     it('does not apply to an ordinary owner', async () => {
