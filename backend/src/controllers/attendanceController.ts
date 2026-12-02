@@ -297,6 +297,37 @@ export const getToday = async (req: AuthedRequest, res: Response): Promise<void>
   }
 };
 
+/**
+ * Today's day-pass walk-ins, for the Attendance page.
+ *
+ * They are not members, so they have no attendance rows; buying the pass is
+ * the visit. Served from here rather than `/day-passes` because that route
+ * needs payment rights, and somebody who may only watch the door should still
+ * see who came through it. Hence no amount or payment details either.
+ */
+export const getTodayWalkIns = async (req: AuthedRequest, res: Response): Promise<void> => {
+  try {
+    const { start, end } = dayBounds(new Date());
+    const passes = await prisma.dayPass.findMany({
+      where: { gymId: req.gymId, ...inBranch(req), visitedAt: { gte: start, lte: end } },
+      select: {
+        id: true,
+        name: true,
+        phone: true,
+        visitedAt: true,
+        hostMember: { select: { id: true, name: true, memberNo: true } },
+      },
+      orderBy: { visitedAt: 'desc' },
+      // One day's walk-ins, the same ceiling the Day Passes page uses.
+      take: 500,
+    });
+    res.json(passes);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Server error' });
+  }
+};
+
 export const getMemberHistory = async (
   req: AuthedRequest<IdParam>,
   res: Response,

@@ -451,6 +451,15 @@ export interface AttendanceRecord {
   member: MemberSummary;
 }
 
+/** A day-pass visitor on today's attendance — no payment details. */
+export interface WalkInRecord {
+  id: string;
+  name: string;
+  phone: string | null;
+  visitedAt: string;
+  hostMember: { id: string; name: string; memberNo: string } | null;
+}
+
 /**
  * What a check-in answers with.
  *

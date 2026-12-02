@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef, useCallback } from 'react';
-import { Search, CheckCircle2, Clock, Users, CalendarCheck, UserX, QrCode, ScanLine, X, Fingerprint, AlertCircle } from 'lucide-react';
+import { Search, CheckCircle2, Clock, Users, CalendarCheck, UserX, QrCode, ScanLine, X, Fingerprint, AlertCircle, Ticket } from 'lucide-react';
 import {
   Page, PageHeader, Card, PageLoader, Spinner, SuccessCheck, inputClass, focusRing, SegmentedControl,
 } from '../components/ui';
@@ -10,7 +10,7 @@ import { useLanguage } from '../context/LanguageContext';
 import CheckinResultModal, { type CheckinDisplay } from '../components/attendance/CheckinResultModal';
 import GymQrPanel from '../components/attendance/GymQrPanel';
 import type {
-  Member, AttendanceRecord, CheckinResult, Paginated,
+  Member, AttendanceRecord, WalkInRecord, CheckinResult, Paginated,
   FingerprintStatus, FingerprintIdentifyResult,
 } from '../types';
 import toast from 'react-hot-toast';
@@ -54,6 +54,7 @@ function playBeep() {
 type TabType = 'search' | 'scanner' | 'gymqr' | 'fingerprint';
 
 const TODAY_URL = '/attendance/today';
+const WALK_INS_URL = '/attendance/today/walk-ins';
 const FP_STATUS_URL = '/fingerprint/status';
 
 export default function Attendance() {
@@ -66,6 +67,10 @@ export default function Attendance() {
   const [searching, setSearching] = useState(false);
   const [todayList, setTodayList] = useState<AttendanceRecord[]>(
     () => cachedResponse<AttendanceRecord[]>(TODAY_URL) ?? [],
+  );
+  /** Day-pass visitors: in the building today, but not members. */
+  const [walkIns, setWalkIns] = useState<WalkInRecord[]>(
+    () => cachedResponse<WalkInRecord[]>(WALK_INS_URL) ?? [],
   );
   // A visit earlier this session shows its list at once while it refreshes.
   const [loading, setLoading] = useState(() => cachedResponse(TODAY_URL) === undefined);
@@ -101,6 +106,14 @@ export default function Attendance() {
   useEffect(() => {
     Promise.all([
       loadToday(),
+      // Quiet on failure: the member list is what the desk works from, and
+      // an error toast for the walk-ins alone would only get in the way.
+      api.get<WalkInRecord[]>(WALK_INS_URL)
+        .then(r => {
+          cacheResponse(WALK_INS_URL, r.data);
+          setWalkIns(r.data);
+        })
+        .catch(() => { /* keep whatever was cached */ }),
       // Whether there is a reader at all. Failing quietly is right: the tab
       // renders as "not set up", which is the same thing the endpoint would
       // have said, and a gym with no reader should not get an error toast on
@@ -405,6 +418,10 @@ export default function Attendance() {
                 {Math.max(0, members.length - todayList.length)}
               </p>
               <p className="text-xs text-gray-500 dark:text-slate-400 font-medium">{t('Absent')}</p>
+            </Card>
+            <Card className="px-3.5 sm:px-4 py-2 sm:py-2.5 text-center flex-1 sm:flex-initial min-w-[85px]">
+              <p className="text-xl sm:text-2xl font-bold text-amber-600">{walkIns.length}</p>
+              <p className="text-xs text-gray-500 dark:text-slate-400 font-medium">{t('Walk-ins')}</p>
             </Card>
           </div>
         }
@@ -804,6 +821,43 @@ export default function Attendance() {
           </div>
         )}
       </Card>
+
+      {/* Day-pass walk-ins. Kept out of the log above: they are not members,
+          have no check-in to undo, and are sold on the Day Passes page. */}
+      {walkIns.length > 0 && (
+        <Card className="p-4 sm:p-5 mt-5">
+          <h2 className="font-bold text-gray-900 dark:text-slate-100 mb-4 flex items-center gap-2">
+            <Ticket size={16} className="text-amber-600" />
+            {t('Walk-ins (day pass)')}
+            <span className="ml-auto bg-amber-100 dark:bg-amber-500/15 text-amber-700 text-xs font-bold px-2 py-0.5 rounded-full">
+              {walkIns.length}
+            </span>
+          </h2>
+          <div className="space-y-2 stagger">
+            {walkIns.map((w, i) => (
+              <div key={w.id} className="flex items-center gap-3 p-3 rounded-xl bg-gray-50 dark:bg-slate-800/60">
+                <span className="text-xs text-gray-400 dark:text-slate-500 font-mono w-5 text-center">{i + 1}</span>
+                <div className="w-9 h-9 rounded-lg bg-linear-to-br from-amber-400 to-orange-500 flex items-center justify-center shrink-0">
+                  <span className="text-white text-xs font-bold">{getInitials(w.name || '?')}</span>
+                </div>
+                <div className="flex-1 min-w-0">
+                  <p className="font-semibold text-gray-900 dark:text-slate-100 text-sm truncate">{w.name}</p>
+                  <p className="text-xs text-gray-400 dark:text-slate-500 truncate">
+                    {w.hostMember ? t('Guest of {name}', { name: w.hostMember.name }) : (w.phone || '—')}
+                  </p>
+                </div>
+                <div className="text-right shrink-0">
+                  <p className="text-xs font-bold text-gray-700 dark:text-slate-300 flex items-center gap-1">
+                    <Clock size={11} />
+                    {new Date(w.visitedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                  </p>
+                  <span className="text-xs text-amber-600 font-medium">{t('Day pass')}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
       </div>
 
       {/* Goes up over everything after a check-in, however the member was
