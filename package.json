@@ -37,6 +37,7 @@
     "cross-env": "^7.0.3",
     "electron": "^35.0.0",
     "electron-builder": "^25.1.8",
+    "railway": "^3.20.3",
     "wait-on": "^8.0.2"
   },
   "build": {
