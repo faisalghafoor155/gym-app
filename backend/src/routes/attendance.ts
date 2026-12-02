@@ -12,6 +12,7 @@ import {
   checkin,
   getGymQr,
   getToday,
+  getTodayWalkIns,
   getMemberHistory,
 } from "../controllers/attendanceController.js";
 
@@ -37,6 +38,9 @@ router.get(
   authed(getInactive),
 );
 router.get("/today", authed(getToday));
+// Day-pass visitors, who come in without an attendance row. Same access as the
+// list above: no payment rights needed, and no amounts in the answer.
+router.get("/today/walk-ins", authed(getTodayWalkIns));
 router.get(
   "/member/:id",
   validate(idParam, "params"),

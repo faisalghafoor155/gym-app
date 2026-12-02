@@ -32,8 +32,8 @@ People who walk in to ask about the gym, followed up until they join.
 Walk-ins who pay for a single day.
 - [x] Day pass sale (name, phone, amount) with no full member record
   ✅ Day Passes page (Payments menu) + `/api/day-passes`; cash or online with channel
-- [ ] Shows in today's attendance and in the payment/collection reports
-  🟠 Counted in the dashboard, payment summary (own "Day passes" column) and profit. Not in the Attendance page; the Day Passes page shows each day's walk-ins instead. Monthly Collection is member-by-member, so they don't appear there by design.
+- [x] Shows in today's attendance and in the payment/collection reports
+  ✅ Counted in the dashboard, payment summary (own "Day passes" column) and profit. The Attendance page has a "Walk-ins" count and a list of today's day-pass visitors (`/api/attendance/today/walk-ins`, no amounts, so a receptionist sees them too). Monthly Collection is member-by-member, so they don't appear there by design.
 - [x] Guest of a member (bring-a-friend), with an optional limit per member
   ✅ Pick the host member when selling; the monthly limit is refused with a clear message
 - [x] Day-pass price setting per gym

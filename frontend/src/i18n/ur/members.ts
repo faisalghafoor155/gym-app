@@ -144,6 +144,9 @@ const members: Record<string, string> = {
   "Today's Log": 'Aaj ka record',
   'No check-ins yet today': 'Aaj abhi koi check-in nahi',
   'Members appear here as they arrive.': 'Members aate hi yahan nazar aayenge.',
+  'Walk-ins': 'Walk-in',
+  'Walk-ins (day pass)': 'Walk-in (day pass)',
+  'Day pass': 'Day pass',
   'Present': 'Haazir',
 
   // --- member's own QR check-in ---

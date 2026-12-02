@@ -121,4 +121,27 @@ describe('day pass revenue in the reports', () => {
     const dash = await api().get('/api/dashboard').set('Cookie', owner.cookie);
     expect(dash.body.revenue.monthToDate).toMatchObject({ daypass: 1200, total: 1200 });
   });
+
+  it("shows today's walk-ins on attendance to a receptionist, without the money", async () => {
+    const owner = await makeGym();
+    const host = await addMember(owner.gymId, { name: 'Host Member' });
+    await sell(owner.cookie, { name: 'Traveller', phone: '03001112222', amount: 500 });
+    await sell(owner.cookie, { name: 'Friend', amount: 0, hostMemberId: host.id });
+    // Yesterday's pass is not today's walk-in.
+    await prisma.dayPass.create({
+      data: { gymId: owner.gymId, name: 'Yesterday', amount: 500, visitedAt: new Date(Date.now() - 36 * 3600_000) },
+    });
+
+    const desk = await addUser(owner.gymId, { role: 'staff', staffPermission: 'receptionist' });
+    const res = await api().get('/api/attendance/today/walk-ins').set('Cookie', desk.cookie);
+    expect(res.status).toBe(200);
+    expect(res.body.map((w: { name: string }) => w.name).sort()).toEqual(['Friend', 'Traveller']);
+    expect(res.body.find((w: { name: string }) => w.name === 'Friend').hostMember).toMatchObject({ id: host.id });
+    for (const w of res.body) expect(w).not.toHaveProperty('amount');
+
+    // Another gym sees none of them.
+    const theirs = await makeGym();
+    const other = await api().get('/api/attendance/today/walk-ins').set('Cookie', theirs.cookie);
+    expect(other.body).toEqual([]);
+  });
 });
