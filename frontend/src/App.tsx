@@ -194,13 +194,9 @@ function AppRoutes() {
       {/* Opened by a member's phone from the gym's check-in QR. Handles its own
           sign-in redirect so the scan survives a trip through /login. */}
       <Route path="/checkin" element={<QrCheckin />} />
-      {/* Signed out, "/" is the public front page — except in the desktop app,
-          which is already installed and only needs the sign-in form. */}
-      <Route path="/" element={
-        isAuth ? <HomeRedirect />
-          : window.electronAPI?.isElectron ? <Navigate to="/login" replace />
-          : <Landing />
-      } />
+      {/* Signed out, "/" is the public front page — on the web and in the
+          desktop app alike. */}
+      <Route path="/" element={isAuth ? <HomeRedirect /> : <Landing />} />
       <Route
         path="/*"
         element={

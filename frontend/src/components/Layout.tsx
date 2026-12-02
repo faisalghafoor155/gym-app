@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { startTransition, useEffect, useState, type ReactNode } from 'react';
 import CommandPalette from './CommandPalette';
 import BranchSwitcher from './BranchSwitcher';
 import { NavLink, useNavigate, useLocation } from 'react-router-dom';
@@ -217,8 +217,16 @@ export default function Layout({ children }: { children: ReactNode }) {
   const drawerRef = useDialog(drawerOpen, () => setDrawerOpen(false));
 
   const handleLogout = () => {
-    logout();
-    navigate('/login');
+    // Back to the front page; its Sign in button leads to /login.
+    //
+    // One transition for both: React Router v7 runs navigations inside
+    // startTransition, so a plain `logout()` would render first, on the old
+    // path, and ProtectedRoute would bounce the now signed-out user to /login
+    // before the move to "/" ever landed.
+    startTransition(() => {
+      logout();
+      navigate('/', { replace: true });
+    });
   };
 
   const navItemPermissions: Record<string, keyof PermissionRequirements> = {
