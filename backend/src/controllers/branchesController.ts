@@ -124,8 +124,8 @@ export const remove = async (req: AuthedRequest<IdParam>, res: Response): Promis
       res.status(409).json({ error: 'Release this branch’s lockers first' });
       return;
     }
-    // What stood at the branch is not lost with it: products, classes, leads
-    // and machines move to the main branch. Its lockers are bolted to the
+    // What stood at the branch is not lost with it: products, classes, leads,
+    // machines and members' feedback move to the main branch. Its lockers are bolted to the
     // walls of a place that is closing, and none is held, so they go.
     const main = await mainBranchId(req.gymId);
     await prisma.$transaction([
@@ -133,6 +133,7 @@ export const remove = async (req: AuthedRequest<IdParam>, res: Response): Promis
       prisma.class.updateMany({ where: { branchId: existing.id }, data: { branchId: main } }),
       prisma.lead.updateMany({ where: { branchId: existing.id }, data: { branchId: main } }),
       prisma.equipment.updateMany({ where: { branchId: existing.id }, data: { branchId: main } }),
+      prisma.feedback.updateMany({ where: { branchId: existing.id }, data: { branchId: main } }),
       prisma.locker.deleteMany({ where: { branchId: existing.id, memberId: null } }),
       prisma.branch.delete({ where: { id: existing.id } }),
     ]);
