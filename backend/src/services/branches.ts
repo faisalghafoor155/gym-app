@@ -55,3 +55,30 @@ export const mainBranchId = async (gymId: string): Promise<string> => {
 /** The branch a new row should be filed under: the one in use, or the main one. */
 export const branchForNew = async (req: Scoped & { gymId: string }): Promise<string> =>
   req.branchId ?? mainBranchId(req.gymId);
+
+/**
+ * What a member sees in the portal: their home branch's classes and machines,
+ * or every branch's when they may use them all. A member with no home branch
+ * (from before branches) sees the whole gym, as they always have.
+ */
+export const forMember = async (memberId: string | null | undefined): Promise<{ branchId?: string }> => {
+  if (!memberId) return {};
+  const m = await prisma.member.findUnique({ where: { id: memberId }, select: { branchId: true, allBranches: true } });
+  return m?.branchId && !m.allBranches ? { branchId: m.branchId } : {};
+};
+
+/**
+ * The branch a record is filed under when the form lets the owner pick one.
+ * Staff placed at one branch always file at theirs; anyone else gets the
+ * branch asked for, if it is the gym's, and otherwise the default for a new
+ * row. Returns null when the asked-for branch is not one of the gym's.
+ */
+export const chosenBranch = async (
+  req: Scoped & { gymId: string; branchPinned?: boolean },
+  asked: string | null | undefined,
+): Promise<string | null> => {
+  if (req.branchPinned && req.branchId) return req.branchId;
+  if (!asked) return branchForNew(req);
+  const found = await prisma.branch.findFirst({ where: { id: asked, gymId: req.gymId }, select: { id: true } });
+  return found?.id ?? null;
+};

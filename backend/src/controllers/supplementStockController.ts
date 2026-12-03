@@ -1,5 +1,6 @@
 import type { Response } from 'express';
 import prisma from '../db.js';
+import { inBranch } from '../services/branches.js';
 import type { AuthedRequest } from '../types.js';
 import type { SupplementProfitQuery } from '../schemas.js';
 
@@ -12,7 +13,7 @@ import type { SupplementProfitQuery } from '../schemas.js';
 export const lowStock = async (req: AuthedRequest, res: Response): Promise<void> => {
   try {
     const rows = await prisma.supplement.findMany({
-      where: { gymId: req.gymId, stock: { lte: prisma.supplement.fields.lowStockAt } },
+      where: { gymId: req.gymId, ...inBranch(req), stock: { lte: prisma.supplement.fields.lowStockAt } },
       select: { id: true, name: true, category: true, stock: true, lowStockAt: true },
       orderBy: [{ stock: 'asc' }, { name: 'asc' }],
     });
@@ -43,7 +44,7 @@ export const profit = async (
     since.setMonth(since.getMonth() - (months - 1));
 
     const sales = await prisma.supplementSale.findMany({
-      where: { gymId: req.gymId, soldAt: { gte: since } },
+      where: { gymId: req.gymId, supplement: inBranch(req), soldAt: { gte: since } },
       select: {
         supplementId: true,
         quantity: true,

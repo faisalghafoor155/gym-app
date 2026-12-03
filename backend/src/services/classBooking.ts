@@ -2,6 +2,7 @@
 
 import type { Prisma } from '@prisma/client';
 import prisma from '../db.js';
+import { inBranch } from './branches.js';
 
 /**
  * Booking somebody into a class session.
@@ -154,12 +155,14 @@ export const findBookableSchedule = async (
   gymId: string,
   scheduleId: string,
   bookingDate: Date,
+  /** The branches the caller may book at; every branch when empty. */
+  scope: { branchId?: string } = {},
 ): Promise<
   | { ok: true; schedule: BookableSchedule }
   | { ok: false; status: 404 | 400; error: string }
 > => {
   const schedule = await prisma.classSchedule.findFirst({
-    where: { id: scheduleId, gymId, isActive: true },
+    where: { id: scheduleId, gymId, isActive: true, class: inBranch(scope) },
     include: { class: { select: { name: true } } },
   });
   if (!schedule) {

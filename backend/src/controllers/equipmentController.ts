@@ -2,6 +2,7 @@ import type { Response } from 'express';
 import type { Prisma } from '@prisma/client';
 import prisma from '../db.js';
 import { audit } from '../services/audit.js';
+import { branchForNew, forMember, inBranch, pinned } from '../services/branches.js';
 import { gymDay } from '../services/dates.js';
 import { withMoney } from '../services/money.js';
 import type { AuthedRequest } from '../types.js';
@@ -68,7 +69,7 @@ export const list = async (req: AuthedRequest, res: Response): Promise<void> => 
   try {
     const today = gymDay(new Date());
     const rows = await prisma.equipment.findMany({
-      where: { gymId: req.gymId },
+      where: { gymId: req.gymId, ...inBranch(req) },
       include: openFaultCount,
       orderBy: [{ isActive: 'desc' }, { name: 'asc' }],
     });
@@ -98,11 +99,11 @@ export const alerts = async (req: AuthedRequest, res: Response): Promise<void> =
     const today = gymDay(new Date());
     const [machines, faults] = await Promise.all([
       prisma.equipment.findMany({
-        where: { gymId: req.gymId, isActive: true, serviceEveryDays: { not: null } },
+        where: { gymId: req.gymId, ...inBranch(req), isActive: true, serviceEveryDays: { not: null } },
         include: openFaultCount,
       }),
       prisma.equipmentFault.findMany({
-        where: { gymId: req.gymId, status: 'open', equipment: { isActive: true } },
+        where: { gymId: req.gymId, status: 'open', equipment: { isActive: true, ...inBranch(req) } },
         include: faultInclude,
         orderBy: { reportedAt: 'asc' },
         take: 20,
@@ -123,7 +124,7 @@ export const alerts = async (req: AuthedRequest, res: Response): Promise<void> =
 export const getOne = async (req: AuthedRequest<IdParam>, res: Response): Promise<void> => {
   try {
     const row = await prisma.equipment.findFirst({
-      where: { id: req.params.id, gymId: req.gymId },
+      where: { id: req.params.id, gymId: req.gymId, ...inBranch(pinned(req)) },
       include: {
         ...openFaultCount,
         services: {
@@ -157,7 +158,7 @@ export const create = async (
 ): Promise<void> => {
   try {
     const row = await prisma.equipment.create({
-      data: { gymId: req.gymId, ...req.body },
+      data: { gymId: req.gymId, branchId: await branchForNew(req), ...req.body },
       include: openFaultCount,
     });
     await audit(req, {
@@ -180,7 +181,7 @@ export const update = async (
 ): Promise<void> => {
   const { id } = req.params;
   try {
-    const existing = await prisma.equipment.findFirst({ where: { id, gymId: req.gymId } });
+    const existing = await prisma.equipment.findFirst({ where: { id, gymId: req.gymId, ...inBranch(pinned(req)) } });
     if (!existing) {
       res.status(404).json({ error: 'Equipment not found' });
       return;
@@ -211,7 +212,7 @@ export const remove = async (req: AuthedRequest<IdParam>, res: Response): Promis
   const { id } = req.params;
   try {
     const existing = await prisma.equipment.findFirst({
-      where: { id, gymId: req.gymId },
+      where: { id, gymId: req.gymId, ...inBranch(pinned(req)) },
       include: { _count: { select: { services: true, faults: true } } },
     });
     if (!existing) {
@@ -253,7 +254,7 @@ export const recordService = async (
 ): Promise<void> => {
   const { servicedOn, cost, vendor, notes } = req.body;
   try {
-    const machine = await prisma.equipment.findFirst({ where: { id: req.params.id, gymId: req.gymId } });
+    const machine = await prisma.equipment.findFirst({ where: { id: req.params.id, gymId: req.gymId, ...inBranch(pinned(req)) } });
     if (!machine) {
       res.status(404).json({ error: 'Equipment not found' });
       return;
@@ -268,6 +269,7 @@ export const recordService = async (
         ? await tx.expense.create({
           data: {
             gymId: req.gymId,
+            branchId: machine.branchId,
             category: 'maintenance',
             amount: cost,
             spentOn: servicedOn,
@@ -305,7 +307,7 @@ export const recordService = async (
 export const removeService = async (req: AuthedRequest<IdParam>, res: Response): Promise<void> => {
   try {
     const service = await prisma.equipmentService.findFirst({
-      where: { id: req.params.id, gymId: req.gymId },
+      where: { id: req.params.id, gymId: req.gymId, equipment: inBranch(pinned(req)) },
       include: { equipment: { select: { name: true } } },
     });
     if (!service) {
@@ -342,7 +344,7 @@ export const listFaults = async (
 ): Promise<void> => {
   try {
     const faults = await prisma.equipmentFault.findMany({
-      where: { gymId: req.gymId, ...(req.query.status !== 'all' && { status: req.query.status }) },
+      where: { gymId: req.gymId, equipment: inBranch(req), ...(req.query.status !== 'all' && { status: req.query.status }) },
       include: faultInclude,
       orderBy: { reportedAt: 'desc' },
       take: 200,
@@ -362,9 +364,10 @@ const createFault = async (
   gymId: string,
   body: ReportFaultBody,
   by: { reportedById?: string; reportedByMemberId?: string },
+  scope: { branchId?: string },
 ) => {
   const machine = await prisma.equipment.findFirst({
-    where: { id: body.equipmentId, gymId, isActive: true },
+    where: { id: body.equipmentId, gymId, isActive: true, ...inBranch(scope) },
     select: { id: true, name: true },
   });
   if (!machine) return null;
@@ -380,7 +383,7 @@ export const reportFault = async (
   res: Response,
 ): Promise<void> => {
   try {
-    const made = await createFault(req.gymId, req.body, { reportedById: req.userId });
+    const made = await createFault(req.gymId, req.body, { reportedById: req.userId }, pinned(req));
     if (!made) {
       res.status(404).json({ error: 'Equipment not found' });
       return;
@@ -406,8 +409,8 @@ export const fixFault = async (
   const { fixNotes, repairCost } = req.body;
   try {
     const fault = await prisma.equipmentFault.findFirst({
-      where: { id: req.params.id, gymId: req.gymId },
-      include: { equipment: { select: { name: true } } },
+      where: { id: req.params.id, gymId: req.gymId, equipment: inBranch(pinned(req)) },
+      include: { equipment: { select: { name: true, branchId: true } } },
     });
     if (!fault) {
       res.status(404).json({ error: 'Fault not found' });
@@ -423,6 +426,7 @@ export const fixFault = async (
         ? await tx.expense.create({
           data: {
             gymId: req.gymId,
+            branchId: fault.equipment.branchId,
             category: 'maintenance',
             amount: repairCost,
             spentOn: now,
@@ -458,7 +462,7 @@ export const fixFault = async (
 export const removeFault = async (req: AuthedRequest<IdParam>, res: Response): Promise<void> => {
   try {
     const fault = await prisma.equipmentFault.findFirst({
-      where: { id: req.params.id, gymId: req.gymId },
+      where: { id: req.params.id, gymId: req.gymId, equipment: inBranch(pinned(req)) },
       include: { equipment: { select: { name: true } } },
     });
     if (!fault) {
@@ -489,7 +493,7 @@ export const removeFault = async (req: AuthedRequest<IdParam>, res: Response): P
 export const listForMember = async (req: AuthedRequest, res: Response): Promise<void> => {
   try {
     const rows = await prisma.equipment.findMany({
-      where: { gymId: req.gymId, isActive: true },
+      where: { gymId: req.gymId, isActive: true, ...inBranch(await forMember(req.memberId)) },
       select: { id: true, name: true, location: true },
       orderBy: { name: 'asc' },
     });
@@ -510,7 +514,7 @@ export const reportFaultAsMember = async (
       res.status(403).json({ error: 'Only a member account can report from the portal' });
       return;
     }
-    const made = await createFault(req.gymId, req.body, { reportedByMemberId: user.memberId });
+    const made = await createFault(req.gymId, req.body, { reportedByMemberId: user.memberId }, await forMember(user.memberId));
     if (!made) {
       res.status(404).json({ error: 'Equipment not found' });
       return;

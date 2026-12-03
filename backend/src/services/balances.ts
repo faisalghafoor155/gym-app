@@ -167,9 +167,9 @@ export const supersedeWithCarryOver = async (
 };
 
 /** `due` payment rows that stand on their own, newest first. */
-export const unpaidCharges = (gymId: string) =>
+export const unpaidCharges = (gymId: string, extra: Prisma.PaymentWhereInput = {}) =>
   prisma.payment.findMany({
-    where: { gymId, status: 'due', membershipId: null },
+    where: { ...extra, gymId, status: 'due', membershipId: null },
     include: {
       member: { select: { id: true, name: true, memberNo: true, phone: true } },
     },

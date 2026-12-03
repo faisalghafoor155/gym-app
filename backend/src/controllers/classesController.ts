@@ -1,5 +1,6 @@
 import type { Response } from 'express';
 import prisma from '../db.js';
+import { branchForNew, inBranch, pinned } from '../services/branches.js';
 import { audit } from '../services/audit.js';
 import {
   claimPlace, planErrorResponse, PlanLimitError,
@@ -20,6 +21,7 @@ export const getAll = async (
   try {
     const where = {
       gymId: req.gymId,
+      ...inBranch(req),
       ...(search && {
         OR: [
           { name: { contains: search, mode: 'insensitive' as const } },
@@ -61,6 +63,7 @@ export const create = async (
 ): Promise<void> => {
   const { name, description } = req.body;
   try {
+    const branchId = await branchForNew(req);
     const createdClass = await prisma.$transaction(async tx => {
       // The catalogue is capped; the timetable built from it is not. Schedules
       // and bookings are what a class is *for*, and capping those would cap
@@ -72,6 +75,7 @@ export const create = async (
       return tx.class.create({
         data: {
           gymId: req.gymId,
+          branchId,
           name,
           description,
         },
@@ -110,7 +114,7 @@ export const getSchedules = async (
   
   try {
     const schedules = await prisma.classSchedule.findMany({
-      where: { gymId: req.gymId, isActive: true },
+      where: { gymId: req.gymId, isActive: true, class: inBranch(req) },
       include: {
         class: { select: { id: true, name: true, description: true } },
         trainer: { select: { id: true, name: true } },
@@ -161,7 +165,7 @@ export const createSchedule = async (
   const { classId, trainerId, dayOfWeek, startTime, endTime, capacity } = req.body;
   try {
     const classExists = await prisma.class.findFirst({
-      where: { id: classId, gymId: req.gymId, isActive: true },
+      where: { id: classId, gymId: req.gymId, isActive: true, ...inBranch(pinned(req)) },
     });
     if (!classExists) {
       res.status(404).json({ error: 'Class not found' });
@@ -232,7 +236,7 @@ export const deleteSchedule = async (
   const { id } = req.params;
   try {
     const schedule = await prisma.classSchedule.findFirst({
-      where: { id, gymId: req.gymId },
+      where: { id, gymId: req.gymId, class: inBranch(pinned(req)) },
       include: { class: { select: { name: true } } },
     });
     if (!schedule) {

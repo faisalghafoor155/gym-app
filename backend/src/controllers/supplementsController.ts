@@ -1,6 +1,7 @@
 import type { Response } from 'express';
 import { Prisma } from '@prisma/client';
 import prisma from '../db.js';
+import { branchForNew, inBranch, membersAt, pinned } from '../services/branches.js';
 import { audit } from '../services/audit.js';
 import { sendCsv, stampedName, toCsv } from '../services/csv.js';
 import { sum, withMoney } from '../services/money.js';
@@ -23,6 +24,7 @@ export const getAll = async (
   try {
     const where = {
       gymId: req.gymId,
+      ...inBranch(req),
       ...(category && { category }),
       // Compared column to column: each product has its own threshold.
       ...(lowStock && { stock: { lte: prisma.supplement.fields.lowStockAt } }),
@@ -56,7 +58,7 @@ export const getAll = async (
     // would climb as you pressed Show more. Counted against `searchWhere` so
     // the chips keep narrowing the current search without narrowing themselves
     // by the chip already selected — which would leave every other one at zero.
-    const searchWhere = { gymId: req.gymId, ...(where.OR && { OR: where.OR }) };
+    const searchWhere = { gymId: req.gymId, ...inBranch(req), ...(where.OR && { OR: where.OR }) };
 
     const [supplements, total, byCategory, outOfStock, lowStockCount] = await Promise.all([
       prisma.supplement.findMany({
@@ -108,6 +110,7 @@ export const create = async (
     const supplement = await prisma.supplement.create({
       data: {
         gymId: req.gymId,
+        branchId: await branchForNew(req),
         name, category,
         description: description ?? null,
         dosage: dosage ?? null,
@@ -132,7 +135,7 @@ export const update = async (
   const { id } = req.params;
   const { name, category, description, dosage, timing, price, stock, costPrice, lowStockAt } = req.body;
   try {
-    const existing = await prisma.supplement.findFirst({ where: { id, gymId: req.gymId } });
+    const existing = await prisma.supplement.findFirst({ where: { id, gymId: req.gymId, ...inBranch(pinned(req)) } });
     if (!existing) {
       res.status(404).json({ error: 'Supplement not found' });
       return;
@@ -165,7 +168,7 @@ export const remove = async (
 ): Promise<void> => {
   const { id } = req.params;
   try {
-    const existing = await prisma.supplement.findFirst({ where: { id, gymId: req.gymId } });
+    const existing = await prisma.supplement.findFirst({ where: { id, gymId: req.gymId, ...inBranch(pinned(req)) } });
     if (!existing) {
       res.status(404).json({ error: 'Supplement not found' });
       return;
@@ -196,7 +199,7 @@ export const sell = async (
   const { id } = req.params;
   const { quantity, memberId, notes, soldAt } = req.body;
   try {
-    const supplement = await prisma.supplement.findFirst({ where: { id, gymId: req.gymId } });
+    const supplement = await prisma.supplement.findFirst({ where: { id, gymId: req.gymId, ...inBranch(pinned(req)) } });
     if (!supplement) {
       res.status(404).json({ error: 'Supplement not found' });
       return;
@@ -218,7 +221,7 @@ export const sell = async (
     let member: { id: string; name: string; memberNo: string } | null = null;
     if (memberId) {
       member = await prisma.member.findFirst({
-        where: { id: memberId, gymId: req.gymId },
+        where: { id: memberId, gymId: req.gymId, ...membersAt(pinned(req)) },
         select: { id: true, name: true, memberNo: true },
       });
       if (!member) {
@@ -320,7 +323,7 @@ export const restock = async (
   const { id } = req.params;
   const { quantity, notes } = req.body;
   try {
-    const existing = await prisma.supplement.findFirst({ where: { id, gymId: req.gymId } });
+    const existing = await prisma.supplement.findFirst({ where: { id, gymId: req.gymId, ...inBranch(pinned(req)) } });
     if (!existing) {
       res.status(404).json({ error: 'Supplement not found' });
       return;
@@ -367,7 +370,7 @@ export const salesReport = async (
     const since = new Date(now.getFullYear(), now.getMonth() - (months - 1), 1);
 
     const sales = await prisma.supplementSale.findMany({
-      where: { gymId: req.gymId, soldAt: { gte: since } },
+      where: { gymId: req.gymId, supplement: inBranch(req), soldAt: { gte: since } },
       include: {
         supplement: { select: { id: true, name: true } },
         member: { select: { name: true, memberNo: true } },
@@ -450,7 +453,7 @@ export const exportSalesCsv = async (
     const since = new Date(now.getFullYear(), now.getMonth() - (months - 1), 1);
 
     const sales = await prisma.supplementSale.findMany({
-      where: { gymId: req.gymId, soldAt: { gte: since } },
+      where: { gymId: req.gymId, supplement: inBranch(req), soldAt: { gte: since } },
       include: {
         supplement: { select: { name: true } },
         member: { select: { name: true, memberNo: true } },
@@ -494,7 +497,7 @@ export const checkoutCart = async (
     let member: { id: string; name: string } | null = null;
     if (memberId) {
       member = await prisma.member.findFirst({
-        where: { id: memberId, gymId: req.gymId },
+        where: { id: memberId, gymId: req.gymId, ...membersAt(pinned(req)) },
         select: { id: true, name: true },
       });
       if (!member) {
@@ -506,7 +509,7 @@ export const checkoutCart = async (
     // 2. Fetch and validate all products
     const supplementIds = items.map(it => it.supplementId);
     const supplements = await prisma.supplement.findMany({
-      where: { id: { in: supplementIds }, gymId: req.gymId },
+      where: { id: { in: supplementIds }, gymId: req.gymId, ...inBranch(pinned(req)) },
     });
 
     if (supplements.length !== new Set(supplementIds).size) {

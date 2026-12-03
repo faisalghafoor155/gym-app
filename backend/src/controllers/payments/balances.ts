@@ -2,6 +2,7 @@
 
 import type { Response } from "express";
 import { membershipBalances, unpaidCharges } from "../../services/balances.js";
+import { viaMember } from "../../services/branches.js";
 import { sum } from "../../services/money.js";
 import type { AuthedRequest } from "../../types.js";
 
@@ -19,8 +20,8 @@ export const getBalances = async (
 ): Promise<void> => {
   try {
     const [memberships, charges] = await Promise.all([
-      membershipBalances({ gymId: req.gymId }),
-      unpaidCharges(req.gymId),
+      membershipBalances({ gymId: req.gymId, ...viaMember(req) }),
+      unpaidCharges(req.gymId, viaMember(req)),
     ]);
 
     const chargeRows = charges.map((p) => ({

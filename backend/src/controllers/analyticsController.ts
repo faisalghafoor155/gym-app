@@ -1,5 +1,7 @@
 import type { Response } from "express";
 import prisma from "../db.js";
+import { Prisma } from "@prisma/client";
+import { homeMembers, inBranch } from "../services/branches.js";
 import type { AuthedRequest } from "../types.js";
 import { memberStatusWhere } from "../services/membership.js";
 import { GYM_TIME_ZONE, gymDay, gymDayBounds } from "../services/dates.js";
@@ -29,6 +31,7 @@ export const getAttendanceAnalytics = async (
       by: ["checkedInOn"],
       where: {
         gymId,
+        ...inBranch(req),
         checkedInAt: {
           gte: thirtyDaysAgo,
         },
@@ -59,6 +62,7 @@ export const getAttendanceAnalytics = async (
       SELECT EXTRACT(HOUR FROM "checkedInAt" AT TIME ZONE 'UTC' AT TIME ZONE ${GYM_TIME_ZONE})::int as hour, COUNT(*)::bigint as count
       FROM "Attendance"
       WHERE "gymId" = ${gymId}
+        ${req.branchId ? Prisma.sql`AND "branchId" = ${req.branchId}` : Prisma.empty}
       GROUP BY hour
       ORDER BY hour ASC
     `;
@@ -82,12 +86,14 @@ export const getAttendanceAnalytics = async (
       prisma.member.count({
         where: {
           gymId,
+          ...homeMembers(req),
           ...memberStatusWhere("active"),
         },
       }),
       prisma.attendance.count({
         where: {
           gymId,
+          ...inBranch(req),
           checkedInOn: today,
         },
       }),

@@ -1,6 +1,7 @@
 import type { Response } from 'express';
 import { Prisma } from '@prisma/client';
 import prisma from '../db.js';
+import { inBranch, pinned } from '../services/branches.js';
 import { audit } from '../services/audit.js';
 import { gymDay } from '../services/dates.js';
 import {
@@ -25,14 +26,15 @@ const rowSelect = {
 } as const;
 
 /** Anyone on the staff who had joined by `day`. */
-const staffOn = (gymId: string, day: Date) => ({
+const staffOn = (gymId: string, day: Date, scope: { branchId?: string }) => ({
   gymId,
+  ...inBranch(scope),
   isActive: true,
   OR: [{ joinedOn: null }, { joinedOn: { lte: day } }],
 });
 
-const findStaff = (gymId: string, id: string) =>
-  prisma.staffMember.findFirst({ where: { id, gymId }, select: { id: true, name: true } });
+const findStaff = (req: AuthedRequest<unknown, unknown, unknown, unknown>, id: string) =>
+  prisma.staffMember.findFirst({ where: { id, gymId: req.gymId, ...inBranch(pinned(req)) }, select: { id: true, name: true } });
 
 /** One day's list: every staff member, with their row if they have one. */
 export const getDay = async (
@@ -42,7 +44,7 @@ export const getDay = async (
   const day = gymDay(req.query.day ?? new Date());
   try {
     const staff = await prisma.staffMember.findMany({
-      where: staffOn(req.gymId, day),
+      where: staffOn(req.gymId, day, req),
       select: {
         id: true, name: true, role: true, phone: true,
         attendance: { where: { day }, select: rowSelect },
@@ -73,7 +75,7 @@ export const checkIn = async (
   const now = new Date();
   const day = gymDay(now);
   try {
-    const person = await findStaff(req.gymId, req.body.staffMemberId);
+    const person = await findStaff(req, req.body.staffMemberId);
     if (!person) {
       res.status(404).json({ error: 'Staff member not found' });
       return;
@@ -123,7 +125,7 @@ export const checkOut = async (
   const day = gymDay(now);
   try {
     const existing = await prisma.staffAttendance.findFirst({
-      where: { staffMemberId: req.body.staffMemberId, gymId: req.gymId, day },
+      where: { staffMemberId: req.body.staffMemberId, gymId: req.gymId, day, staffMember: inBranch(pinned(req)) },
     });
     if (!existing || existing.status === 'leave') {
       res.status(409).json({ error: 'Not checked in today' });
@@ -154,7 +156,7 @@ export const mark = async (
   const { staffMemberId, status } = req.body;
   const day = gymDay(req.body.day);
   try {
-    const person = await findStaff(req.gymId, staffMemberId);
+    const person = await findStaff(req, staffMemberId);
     if (!person) {
       res.status(404).json({ error: 'Staff member not found' });
       return;
@@ -220,6 +222,7 @@ export const getMonth = async (
       prisma.staffMember.findMany({
         where: {
           gymId: req.gymId,
+          ...inBranch(req),
           AND: [
             { OR: [{ joinedOn: null }, { joinedOn: { lte: end } }] },
             { OR: [{ isActive: true }, { attendance: { some: { day: { gte: month, lte: end } } } }] },

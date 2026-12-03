@@ -15,6 +15,7 @@ import {
 import api, { apiError } from '../api/client';
 import { useFetch } from '../hooks/useFetch';
 import { useLanguage } from '../context/LanguageContext';
+import { useBranch } from '../context/BranchContext';
 import type {
   GymUser, PaymentChannel, SalaryAdjustmentKind, SalarySheet, SalarySheetRow, StaffMember, StaffRole, TeamResponse,
 } from '../types';
@@ -46,6 +47,9 @@ function StaffModal({ staff, onClose, onDone }: { staff: StaffMember | null; onC
   const [userId, setUserId] = useState(staff?.userId ?? '');
   const [notes, setNotes] = useState(staff?.notes ?? '');
   const [isActive, setIsActive] = useState(staff?.isActive ?? true);
+  const { branches, multi, fixed, current: currentBranch } = useBranch();
+  // Blank means "the branch in use, or the main one" — the server decides.
+  const [branchId, setBranchId] = useState(staff?.branchId ?? currentBranch ?? '');
   const [logins, setLogins] = useState<GymUser[]>([]);
   const [saving, setSaving] = useState(false);
 
@@ -62,6 +66,7 @@ function StaffModal({ staff, onClose, onDone }: { staff: StaffMember | null; onC
       name: name.trim(), phone: phone.trim(), role, monthlySalary: Number(salary) || 0,
       joinedOn: joinedOn || null, userId: userId || null, notes: notes.trim(),
       ...(staff && { isActive }),
+      ...(multi && !fixed && branchId && { branchId }),
     };
     try {
       if (staff) await api.put(`/salaries/staff/${staff.id}`, body);
@@ -108,6 +113,15 @@ function StaffModal({ staff, onClose, onDone }: { staff: StaffMember | null; onC
               {logins.map(u => <option key={u.id} value={u.id}>{u.name} ({u.email})</option>)}
             </select>
           </div>
+          {multi && !fixed && (
+            <div>
+              <FieldLabel htmlFor="sm-branch">{t('Branch')}</FieldLabel>
+              <select id="sm-branch" value={branchId} onChange={e => setBranchId(e.target.value)} className={inputClass}>
+                {!branchId && <option value="">{t('Main branch')}</option>}
+                {branches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
+              </select>
+            </div>
+          )}
         </div>
         <p className="text-xs text-gray-500 dark:text-slate-400">
           {t('The first month is paid only for the days after the joining date.')}
@@ -436,6 +450,7 @@ function StaffTab({ onEdit, version }: { onEdit: (s: StaffMember) => void; versi
   const { t } = useLanguage();
   const [deleting, setDeleting] = useState<StaffMember | null>(null);
   const [busy, setBusy] = useState(false);
+  const { branches, multi, current: currentBranch } = useBranch();
   const { data, loading, refetching, reload } = useFetch<StaffMember[]>(
     '/salaries/staff?includeInactive=true', t('Could not load staff'),
   );
@@ -479,6 +494,8 @@ function StaffTab({ onEdit, version }: { onEdit: (s: StaffMember) => void; versi
                   s.phone,
                   s.joinedOn && t('Joined {date}', { date: new Date(s.joinedOn).toLocaleDateString('en-PK', { dateStyle: 'medium', timeZone: 'UTC' }) }),
                   s.user && t('Login: {email}', { email: s.user.email }),
+                  // With every branch in view, say where each one works.
+                  multi && !currentBranch && branches.find(b => b.id === s.branchId)?.name,
                 ].filter(Boolean).join(' · ')}
               </p>
             </div>

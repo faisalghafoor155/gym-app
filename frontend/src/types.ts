@@ -1298,6 +1298,8 @@ export interface StaffMember {
   isActive: boolean;
   notes: string | null;
   userId: string | null;
+  /** Where they work; their attendance and pay are counted there. */
+  branchId: string | null;
   user: { id: string; name: string; email: string } | null;
 }
 
