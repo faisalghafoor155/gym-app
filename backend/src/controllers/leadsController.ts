@@ -4,6 +4,7 @@ import prisma from '../db.js';
 import { audit, diff } from '../services/audit.js';
 import { gymDay } from '../services/dates.js';
 import { addDays } from '../services/membership.js';
+import { branchForNew, inBranch, membersAt, pinned } from '../services/branches.js';
 import type { AuthedRequest } from '../types.js';
 import type {
   ConvertLeadBody, CreateLeadBody, IdParam, LeadQuery, StartTrialBody, UpdateLeadBody,
@@ -42,6 +43,7 @@ export const getAll = async (
   try {
     const where: Prisma.LeadWhereInput = {
       gymId: req.gymId,
+      ...inBranch(req),
       ...(status && { status }),
       ...(source && { source }),
       ...(due && dueWhere()),
@@ -68,9 +70,9 @@ export const getAll = async (
       prisma.lead.count({ where }),
       // Counts over the whole gym, not the filtered view, so the tabs keep
       // their numbers while one of them is selected.
-      prisma.lead.groupBy({ by: ['status'], where: { gymId: req.gymId }, _count: true }),
-      prisma.lead.groupBy({ by: ['source', 'status'], where: { gymId: req.gymId }, _count: true }),
-      prisma.lead.count({ where: { gymId: req.gymId, ...dueWhere() } }),
+      prisma.lead.groupBy({ by: ['status'], where: { gymId: req.gymId, ...inBranch(req) }, _count: true }),
+      prisma.lead.groupBy({ by: ['source', 'status'], where: { gymId: req.gymId, ...inBranch(req) }, _count: true }),
+      prisma.lead.count({ where: { gymId: req.gymId, ...inBranch(req), ...dueWhere() } }),
     ]);
 
     const counts = Object.fromEntries(byStatus.map((s) => [s.status, s._count]));
@@ -114,6 +116,7 @@ export const create = async (
     const lead = await prisma.lead.create({
       data: {
         gymId: req.gymId,
+        branchId: await branchForNew(req),
         name,
         phone,
         source,
@@ -149,7 +152,7 @@ export const update = async (
   const { id } = req.params;
   const { name, phone, source, interest, notes, status, followUpOn, lostReason } = req.body;
   try {
-    const existing = await prisma.lead.findFirst({ where: { id, gymId: req.gymId } });
+    const existing = await prisma.lead.findFirst({ where: { id, gymId: req.gymId, ...inBranch(pinned(req)) } });
     if (!existing) {
       res.status(404).json({ error: 'Lead not found' });
       return;
@@ -213,8 +216,8 @@ export const convert = async (
   const { memberId } = req.body;
   try {
     const [lead, member] = await Promise.all([
-      prisma.lead.findFirst({ where: { id, gymId: req.gymId } }),
-      prisma.member.findFirst({ where: { id: memberId, gymId: req.gymId }, select: { id: true, name: true, lead: { select: { id: true } } } }),
+      prisma.lead.findFirst({ where: { id, gymId: req.gymId, ...inBranch(pinned(req)) } }),
+      prisma.member.findFirst({ where: { id: memberId, gymId: req.gymId, ...membersAt(pinned(req)) }, select: { id: true, name: true, lead: { select: { id: true } } } }),
     ]);
     if (!lead) {
       res.status(404).json({ error: 'Lead not found' });
@@ -267,7 +270,7 @@ export const remove = async (
 ): Promise<void> => {
   const { id } = req.params;
   try {
-    const existing = await prisma.lead.findFirst({ where: { id, gymId: req.gymId } });
+    const existing = await prisma.lead.findFirst({ where: { id, gymId: req.gymId, ...inBranch(pinned(req)) } });
     if (!existing) {
       res.status(404).json({ error: 'Lead not found' });
       return;
@@ -311,7 +314,7 @@ export const startTrial = async (
   const { id } = req.params;
   const { days } = req.body;
   try {
-    const lead = await prisma.lead.findFirst({ where: { id, gymId: req.gymId } });
+    const lead = await prisma.lead.findFirst({ where: { id, gymId: req.gymId, ...inBranch(pinned(req)) } });
     if (!lead) {
       res.status(404).json({ error: 'Lead not found' });
       return;
@@ -363,7 +366,7 @@ export const trialCheckin = async (
 ): Promise<void> => {
   const { id } = req.params;
   try {
-    const lead = await prisma.lead.findFirst({ where: { id, gymId: req.gymId } });
+    const lead = await prisma.lead.findFirst({ where: { id, gymId: req.gymId, ...inBranch(pinned(req)) } });
     if (!lead) {
       res.status(404).json({ error: 'Lead not found' });
       return;
@@ -382,7 +385,7 @@ export const trialCheckin = async (
     let alreadyCheckedIn = false;
     try {
       await prisma.leadVisit.create({
-        data: { gymId: req.gymId, leadId: id, branchId: req.branchId ?? null, visitedOn: today },
+        data: { gymId: req.gymId, leadId: id, branchId: req.branchId ?? lead.branchId, visitedOn: today },
       });
     } catch (err) {
       if (!(err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002')) throw err;

@@ -560,12 +560,12 @@ model Membership {
 /// when it was agreed. Whatever the price was beyond the schedule's total had
 /// been paid by then, so it is taken off the payments first.
 model Installment {
-  id           String  @id @default(uuid())
+  id           String   @id @default(uuid())
   gymId        String
   membershipId String
   /// 1, 2, 3 … in the order the parts fall due.
   seq          Int
-  amount       Decimal @db.Decimal(10, 2)
+  amount       Decimal  @db.Decimal(10, 2)
   dueDate      DateTime
 
   createdAt DateTime @default(now())
@@ -971,8 +971,12 @@ model MemberMeasurement {
 }
 
 model Supplement {
-  id          String   @id @default(uuid())
-  gymId       String
+  id    String @id @default(uuid())
+  gymId String
+
+  /// The branch whose shelf it is on. Each branch keeps its own stock.
+  branchId    String?
+  branch      Branch?  @relation(fields: [branchId], references: [id], onDelete: SetNull)
   name        String
   category    String
   description String?
@@ -1099,8 +1103,12 @@ model PtSession {
 }
 
 model Class {
-  id          String   @id @default(uuid())
-  gymId       String
+  id    String @id @default(uuid())
+  gymId String
+
+  /// The branch it is held at. Its schedules and bookings follow it.
+  branchId    String?
+  branch      Branch?  @relation(fields: [branchId], references: [id], onDelete: SetNull)
   name        String
   description String?
   isActive    Boolean  @default(true)
@@ -1538,8 +1546,12 @@ model PromoRedemption {
 
 /// A locker the gym rents or lends to members.
 model Locker {
-  id         String    @id @default(uuid())
-  gymId      String
+  id    String @id @default(uuid())
+  gymId String
+
+  /// The branch it stands in. Numbers repeat between branches.
+  branchId   String?
+  branch     Branch?   @relation(fields: [branchId], references: [id], onDelete: SetNull)
   /// What is painted on the door — "12", "A-3".
   number     String
   /// Where it is, when the gym has more than one bank of them.
@@ -1555,7 +1567,7 @@ model Locker {
   gym    Gym     @relation(fields: [gymId], references: [id])
   member Member? @relation(fields: [memberId], references: [id], onDelete: SetNull)
 
-  @@unique([gymId, number])
+  @@unique([gymId, branchId, number])
 }
 
 /// Somebody who asked about the gym and has not joined yet — a walk-in, a call,
@@ -1564,6 +1576,10 @@ model Locker {
 model Lead {
   id    String @id @default(uuid())
   gymId String
+
+  /// The branch they enquired at.
+  branchId String?
+  branch   Branch? @relation(fields: [branchId], references: [id], onDelete: SetNull)
 
   name     String
   phone    String?
@@ -1595,9 +1611,9 @@ model Lead {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  gym       Gym     @relation(fields: [gymId], references: [id])
-  member    Member? @relation(fields: [memberId], references: [id], onDelete: SetNull)
-  createdBy User?   @relation("LeadsCreated", fields: [createdById], references: [id], onDelete: SetNull)
+  gym       Gym         @relation(fields: [gymId], references: [id])
+  member    Member?     @relation(fields: [memberId], references: [id], onDelete: SetNull)
+  createdBy User?       @relation("LeadsCreated", fields: [createdById], references: [id], onDelete: SetNull)
   visits    LeadVisit[]
 
   @@index([gymId, status])
@@ -1608,7 +1624,7 @@ model Lead {
 /// which belongs to members: a trial visitor has no member number, and
 /// counting them there would make "who came today" mean two things.
 model LeadVisit {
-  id        String  @id @default(uuid())
+  id        String   @id @default(uuid())
   gymId     String
   leadId    String
   branchId  String?
@@ -1671,6 +1687,10 @@ model DayPass {
 model StaffMember {
   id    String @id @default(uuid())
   gymId String
+
+  /// The branch they work at. Their attendance and pay follow it.
+  branchId String?
+  branch   Branch? @relation(fields: [branchId], references: [id], onDelete: SetNull)
 
   name  String
   phone String?
@@ -1851,6 +1871,10 @@ model Equipment {
   id    String @id @default(uuid())
   gymId String
 
+  /// The branch it stands in. Its services and faults follow it.
+  branchId String?
+  branch   Branch? @relation(fields: [branchId], references: [id], onDelete: SetNull)
+
   name     String
   /// cardio | strength | free_weights | functional | other
   category String  @default("strength")
@@ -1973,7 +1997,8 @@ model Feedback {
 }
 
 /// One location of a gym. Every gym has at least one, its main branch;
-/// members, staff, check-ins, expenses and day passes can belong to one.
+/// members, staff, check-ins, expenses, day passes, supplements, classes,
+/// lockers, leads, salaried staff and equipment can belong to one.
 model Branch {
   id      String  @id @default(uuid())
   gymId   String
@@ -1985,12 +2010,18 @@ model Branch {
 
   createdAt DateTime @default(now())
 
-  gym        Gym          @relation(fields: [gymId], references: [id])
-  members    Member[]
-  staff      User[]
-  attendance Attendance[]
-  expenses   Expense[]
-  dayPasses  DayPass[]
+  gym          Gym           @relation(fields: [gymId], references: [id])
+  members      Member[]
+  staff        User[]
+  attendance   Attendance[]
+  expenses     Expense[]
+  dayPasses    DayPass[]
+  supplements  Supplement[]
+  classes      Class[]
+  lockers      Locker[]
+  leads        Lead[]
+  staffMembers StaffMember[]
+  equipment    Equipment[]
 
   @@index([gymId])
 }

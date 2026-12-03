@@ -1,5 +1,6 @@
 import type { Response } from 'express';
 import prisma from '../db.js';
+import { inBranch, membersAt, pinned } from '../services/branches.js';
 import { audit } from '../services/audit.js';
 import {
   atMidnight, bookingErrorResponse, claimBooking, findBookableSchedule,
@@ -25,6 +26,7 @@ export const getAll = async (
   try {
     const where = {
       gymId: req.gymId,
+      schedule: { class: inBranch(req) },
       ...(memberId && { memberId }),
       ...(scheduleId && { scheduleId }),
       ...(date && { bookingDate: date }),
@@ -94,14 +96,14 @@ export const create = async (
     // before anything else. The portal's version takes the member off the
     // session instead and never reads a body — see meController.bookClass.
     const member = await prisma.member.findFirst({
-      where: { id: memberId, gymId: req.gymId },
+      where: { id: memberId, gymId: req.gymId, ...membersAt(pinned(req)) },
     });
     if (!member) {
       res.status(404).json({ error: 'Member not found' });
       return;
     }
 
-    const found = await findBookableSchedule(req.gymId, scheduleId, targetDate);
+    const found = await findBookableSchedule(req.gymId, scheduleId, targetDate, pinned(req));
     if (!found.ok) {
       res.status(found.status).json({ error: found.error });
       return;
@@ -151,7 +153,7 @@ export const update = async (
   const { status } = req.body;
   try {
     const booking = await prisma.classBooking.findFirst({
-      where: { id, gymId: req.gymId },
+      where: { id, gymId: req.gymId, schedule: { class: inBranch(pinned(req)) } },
       include: {
         member: { select: { name: true } },
         schedule: { include: { class: { select: { name: true } } } },

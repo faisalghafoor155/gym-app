@@ -54,7 +54,11 @@ api.interceptors.response.use(
     const url = err.config?.url ?? '';
     // A 401 from the session probe just means "not signed in" — redirecting on
     // it would bounce a visitor off the login page they are already on.
-    const isSessionProbe = url.includes('/auth/me') || url.includes('/auth/login');
+    const isSessionProbe = url.includes('/auth/me') || url.includes('/auth/login') || url.includes('/auth/logout');
+    // Already signed out on purpose: a request still in flight when Log out
+    // was pressed comes back 401, and must not drag the user from the front
+    // page they were sent to over to the login form.
+    const signedOut = localStorage.getItem('user') === null;
 
     // Offline, a failed request says nothing about the session — the browser
     // never reached the server to be told otherwise. Signing the user out here
@@ -62,7 +66,7 @@ api.interceptors.response.use(
     // into a login screen that cannot log anyone in. The check costs nothing
     // when online: a real 401 has a response, and this branch only guards the
     // case where there is none.
-    if (err.response?.status === 401 && !isSessionProbe && navigator.onLine) {
+    if (err.response?.status === 401 && !isSessionProbe && !signedOut && navigator.onLine) {
       localStorage.removeItem('user');
       localStorage.removeItem('gym');
       window.location.href = '/login';

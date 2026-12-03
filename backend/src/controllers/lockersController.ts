@@ -1,6 +1,7 @@
 import type { Response } from 'express';
 import { Prisma } from '@prisma/client';
 import prisma from '../db.js';
+import { branchForNew, inBranch, membersAt, pinned } from '../services/branches.js';
 import { audit } from '../services/audit.js';
 import { currentMembershipWhere, daysUntil, startOfDay } from '../services/membership.js';
 import type { AuthedRequest } from '../types.js';
@@ -74,7 +75,7 @@ export const getAll = async (req: AuthedRequest, res: Response): Promise<void> =
   try {
     const now = new Date();
     const lockers = await prisma.locker.findMany({
-      where: { gymId: req.gymId },
+      where: { gymId: req.gymId, ...inBranch(req) },
       include: { member: holder },
     });
     const data = lockers.sort(byNumber).map(l => toView(l, now));
@@ -102,10 +103,11 @@ export const create = async (
     ? [number]
     : Array.from({ length: to! - from! + 1 }, (_, i) => `${prefix}${from! + i}`);
   try {
+    const branchId = await branchForNew(req);
     // `skipDuplicates` so adding 1–40 to a gym that already has 1–20 adds the
     // other twenty rather than failing on the first one it has.
     const { count } = await prisma.locker.createMany({
-      data: numbers.map(n => ({ gymId: req.gymId, number: n, location: location ?? null })),
+      data: numbers.map(n => ({ gymId: req.gymId, branchId, number: n, location: location ?? null })),
       skipDuplicates: true,
     });
     if (count === 0) {
@@ -126,8 +128,8 @@ export const create = async (
   }
 };
 
-const find = (gymId: string, id: string) =>
-  prisma.locker.findFirst({ where: { id, gymId }, include: { member: holder } });
+const find = (req: AuthedRequest<IdParam>) =>
+  prisma.locker.findFirst({ where: { id: req.params.id, gymId: req.gymId, ...inBranch(pinned(req)) }, include: { member: holder } });
 
 export const update = async (
   req: AuthedRequest<IdParam, unknown, UpdateLockerBody>,
@@ -135,7 +137,7 @@ export const update = async (
 ): Promise<void> => {
   const { number, location, notes } = req.body;
   try {
-    const existing = await find(req.gymId, req.params.id);
+    const existing = await find(req);
     if (!existing) {
       res.status(404).json({ error: 'Locker not found' });
       return;
@@ -162,7 +164,7 @@ export const update = async (
 
 export const remove = async (req: AuthedRequest<IdParam>, res: Response): Promise<void> => {
   try {
-    const existing = await find(req.gymId, req.params.id);
+    const existing = await find(req);
     if (!existing) {
       res.status(404).json({ error: 'Locker not found' });
       return;
@@ -193,9 +195,9 @@ export const assign = async (
   const { memberId, notes, feeAmount, feeMethod, channel, reference } = req.body;
   try {
     const [locker, member] = await Promise.all([
-      find(req.gymId, req.params.id),
+      find(req),
       prisma.member.findFirst({
-        where: { id: memberId, gymId: req.gymId },
+        where: { id: memberId, gymId: req.gymId, ...membersAt(pinned(req)) },
         select: {
           id: true,
           name: true,
@@ -296,7 +298,7 @@ export const assign = async (
 
 export const release = async (req: AuthedRequest<IdParam>, res: Response): Promise<void> => {
   try {
-    const locker = await find(req.gymId, req.params.id);
+    const locker = await find(req);
     if (!locker) {
       res.status(404).json({ error: 'Locker not found' });
       return;
@@ -330,7 +332,7 @@ export const releaseExpired = async (req: AuthedRequest, res: Response): Promise
     const now = new Date();
     const today = startOfDay(now);
     const held = await prisma.locker.findMany({
-      where: { gymId: req.gymId, memberId: { not: null } },
+      where: { gymId: req.gymId, ...inBranch(req), memberId: { not: null } },
       include: { member: holder },
     });
     const expired = held.filter(l => toView(l, now).holderExpired);

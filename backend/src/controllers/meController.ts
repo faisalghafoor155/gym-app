@@ -2,6 +2,7 @@
 
 import type { Response } from "express";
 import prisma from "../db.js";
+import { forMember, inBranch } from '../services/branches.js';
 import {
   currentMembershipWhere,
   effectiveMemberStatus,
@@ -402,7 +403,7 @@ export const getMySchedule = async (
     }
 
     const schedules = await prisma.classSchedule.findMany({
-      where: { gymId: member.gymId, isActive: true, dayOfWeek: day.getDay() },
+      where: { gymId: member.gymId, isActive: true, dayOfWeek: day.getDay(), class: inBranch(await forMember(memberId)) },
       select: {
         id: true,
         startTime: true,
@@ -495,7 +496,7 @@ export const bookMyClass = async (
       return;
     }
 
-    const found = await findBookableSchedule(member.gymId, scheduleId, day);
+    const found = await findBookableSchedule(member.gymId, scheduleId, day, await forMember(memberId));
     if (!found.ok) {
       res.status(found.status).json({ error: found.error });
       return;

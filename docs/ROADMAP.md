@@ -5,7 +5,7 @@ Tick a box when a task ships.
 
 **Status legend:** `[x]` done · `[ ]` not started · 🟠 partly there (note says what exists)
 
-_Last checked against the code: 2026-11-23 (after Leads trials and follow-ups)._
+_Last checked against the code: 2026-12-02 (after multi-branch phase 2)._
 
 ---
 
@@ -97,7 +97,7 @@ Split a membership fee across dates.
 ### 8. Multi-Branch
 - [x] `Branch` under one gym owner; members, staff and payments scoped by branch
   ✅ `/api/branches`; every gym has a Main Branch (existing data filed there). Members, payments (through the member), check-ins, the dashboard, day passes and new expenses follow the branch in use; staff can be placed at one branch and then see only it.
-  🟠 Phase 1: other pages (supplements, classes, lockers, salaries, equipment, leads, reports) are still gym-wide.
+  ✅ Phase 2: supplements (each branch its own shelf and stock), classes (schedules and bookings follow the class), lockers (numbers may repeat between branches), leads, salaried staff (attendance and pay follow them; the owner can move someone) and equipment belong to a branch too. Pending Dues, Inactive members and attendance analytics follow the branch in use. A salary or repair is booked as an expense at the person's or machine's own branch. The member portal shows a member their home branch's classes and machines, or every branch's if they may use all. Closing a branch moves its products, classes, leads and machines to the main branch; it is refused while salaried staff or held lockers remain there.
 - [x] Branch switcher in the sidebar
   ✅ "All branches" or one; branches are added on Staff & Logins
 - [x] Combined owner dashboard across branches
@@ -119,7 +119,7 @@ Split a membership fee across dates.
 
 ### 10. Bulk WhatsApp / Offers
 - [x] Broadcast composer with audience filters (active, expired, inactive 30+ days, leads)
-  ✅ WhatsApp Broadcast page (Members menu, `canManageMembers`, plan needs WhatsApp) + `/api/broadcasts`. Shows how many will get it before sending, leaving out opted-out members and numbers that can't take WhatsApp, and messaging a shared number once. Follows the branch in use; leads are gym-wide.
+  ✅ WhatsApp Broadcast page (Members menu, `canManageMembers`, plan needs WhatsApp) + `/api/broadcasts`. Shows how many will get it before sending, leaving out opted-out members and numbers that can't take WhatsApp, and messaging a shared number once. Follows the branch in use, leads included.
 - [x] Templates (Eid offer, new batch, gym closed notice)
   ✅ Four Meta templates (offer, new batch, gym closed, announcement) with presets incl. Eid offer, and a live preview. Each needs approving in Meta's console as Marketing (`whatsapp-templates.md`).
 - [ ] Send log with delivered/failed counts

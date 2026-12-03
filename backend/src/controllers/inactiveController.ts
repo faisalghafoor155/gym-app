@@ -1,6 +1,7 @@
 import type { Response } from 'express';
 import type { Prisma } from '@prisma/client';
 import prisma from '../db.js';
+import { membersAt } from '../services/branches.js';
 import {
   activeFreeze, addDays, currentMembershipWhere, daysUntil, startOfDay,
 } from '../services/membership.js';
@@ -95,7 +96,7 @@ export const getInactive = async (
       select: { inactivityDays: true },
     });
     const days = req.query.days ?? gym.inactivityDays;
-    const rows = (await findInactive(req.gymId, days)).map(({ whatsappOptOut: _w, ...r }) => r);
+    const rows = (await findInactive(req.gymId, days, new Date(), membersAt(req))).map(({ whatsappOptOut: _w, ...r }) => r);
     res.json({ days, defaultDays: gym.inactivityDays, data: rows });
   } catch (err) {
     console.error(err);

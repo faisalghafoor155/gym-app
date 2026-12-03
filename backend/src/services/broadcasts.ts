@@ -1,6 +1,6 @@
 import prisma from '../db.js';
 import { findInactive } from '../controllers/inactiveController.js';
-import { membersAt } from './branches.js';
+import { inBranch, membersAt } from './branches.js';
 import { memberStatusWhere, currentMembershipWhere, startOfDay } from './membership.js';
 import { sendMemberMessage } from './messaging.js';
 import { toWhatsAppNumber } from './phone.js';
@@ -98,10 +98,10 @@ const candidates = async (
       return (await prisma.member.findMany({ where: { gymId, ...scope, ...memberStatusWhere('expired', now) }, select })).map(member);
     case 'inactive':
       return (await findInactive(gymId, inactiveDays, now, scope)).map(member);
-    // Enquiries still being chased. Leads are gym-wide, like the Leads page.
+    // Enquiries still being chased, at the branch they asked at.
     case 'leads':
       return (await prisma.lead.findMany({
-        where: { gymId, status: { in: ['new', 'contacted', 'trial'] } },
+        where: { gymId, ...inBranch({ branchId }), status: { in: ['new', 'contacted', 'trial'] } },
         select: { id: true, name: true, phone: true },
       })).map(l => ({ leadId: l.id, name: l.name, phone: l.phone, optedOut: false }));
   }

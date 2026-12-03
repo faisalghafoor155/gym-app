@@ -99,7 +99,14 @@ export const remove = async (req: AuthedRequest<IdParam>, res: Response): Promis
   try {
     const existing = await prisma.branch.findFirst({
       where: { id: req.params.id, gymId: req.gymId },
-      include: { _count: { select: { members: true, attendance: true, staff: true } } },
+      include: {
+        _count: {
+          select: {
+            members: true, attendance: true, staff: true, staffMembers: true,
+            lockers: { where: { memberId: { not: null } } },
+          },
+        },
+      },
     });
     if (!existing) {
       res.status(404).json({ error: 'Branch not found' });
@@ -109,11 +116,26 @@ export const remove = async (req: AuthedRequest<IdParam>, res: Response): Promis
       res.status(409).json({ error: 'The main branch cannot be deleted' });
       return;
     }
-    if (existing._count.members || existing._count.attendance || existing._count.staff) {
+    if (existing._count.members || existing._count.attendance || existing._count.staff || existing._count.staffMembers) {
       res.status(409).json({ error: 'Move this branch’s members and staff to another branch first' });
       return;
     }
-    await prisma.branch.delete({ where: { id: existing.id } });
+    if (existing._count.lockers) {
+      res.status(409).json({ error: 'Release this branch’s lockers first' });
+      return;
+    }
+    // What stood at the branch is not lost with it: products, classes, leads
+    // and machines move to the main branch. Its lockers are bolted to the
+    // walls of a place that is closing, and none is held, so they go.
+    const main = await mainBranchId(req.gymId);
+    await prisma.$transaction([
+      prisma.supplement.updateMany({ where: { branchId: existing.id }, data: { branchId: main } }),
+      prisma.class.updateMany({ where: { branchId: existing.id }, data: { branchId: main } }),
+      prisma.lead.updateMany({ where: { branchId: existing.id }, data: { branchId: main } }),
+      prisma.equipment.updateMany({ where: { branchId: existing.id }, data: { branchId: main } }),
+      prisma.locker.deleteMany({ where: { branchId: existing.id, memberId: null } }),
+      prisma.branch.delete({ where: { id: existing.id } }),
+    ]);
     await audit(req, {
       action: 'branch.delete', entity: 'branch', entityId: existing.id, entityLabel: existing.name,
       before: { name: existing.name },

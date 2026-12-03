@@ -1830,6 +1830,8 @@ export const createStaffMemberSchema = z.object({
   joinedOn: date.or(blankToUndefined).nullish(),
   /** The login this person uses, when they have one. */
   userId: uuid.or(blankToUndefined).nullish(),
+  /** Where they work. Left out: the branch in use, or the main one. */
+  branchId: uuid.or(blankToUndefined).optional(),
   notes: optionalText(300),
 });
 

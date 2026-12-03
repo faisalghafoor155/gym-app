@@ -1,6 +1,7 @@
 import type { Response } from 'express';
 import { Prisma } from '@prisma/client';
 import prisma from '../db.js';
+import { chosenBranch, inBranch, pinned } from '../services/branches.js';
 import { audit } from '../services/audit.js';
 import {
   absenceCost, currentMonth, daysIn, monthEnd, monthKey, monthStart, summarise, type AttendanceDay,
@@ -44,7 +45,7 @@ const baseFor = (salary: Prisma.Decimal, joinedOn: Date | null, month: Date): nu
 
 const staffSelect = {
   id: true, name: true, phone: true, role: true, monthlySalary: true, joinedOn: true,
-  isActive: true, notes: true, userId: true,
+  isActive: true, notes: true, userId: true, branchId: true,
   user: { select: { id: true, name: true, email: true } },
 } as const;
 
@@ -111,7 +112,7 @@ export const listStaff = async (
 ): Promise<void> => {
   try {
     const staff = await prisma.staffMember.findMany({
-      where: { gymId: req.gymId, ...(!req.query.includeInactive && { isActive: true }) },
+      where: { gymId: req.gymId, ...inBranch(req), ...(!req.query.includeInactive && { isActive: true }) },
       select: staffSelect,
       orderBy: [{ isActive: 'desc' }, { name: 'asc' }],
     });
@@ -133,10 +134,15 @@ export const createStaff = async (
       res.status(404).json({ error: bad });
       return;
     }
+    const branchId = await chosenBranch(req, req.body.branchId);
+    if (!branchId) {
+      res.status(404).json({ error: 'Branch not found' });
+      return;
+    }
 
     const staff = await prisma.staffMember.create({
       data: {
-        gymId: req.gymId, name, phone, role, monthlySalary,
+        gymId: req.gymId, branchId, name, phone, role, monthlySalary,
         joinedOn: joinedOn ?? null, userId: userId ?? null, notes,
       },
       select: staffSelect,
@@ -168,7 +174,7 @@ export const updateStaff = async (
   const { id } = req.params;
   const { name, phone, role, monthlySalary, joinedOn, userId, notes, isActive } = req.body;
   try {
-    const existing = await prisma.staffMember.findFirst({ where: { id, gymId: req.gymId } });
+    const existing = await prisma.staffMember.findFirst({ where: { id, gymId: req.gymId, ...inBranch(pinned(req)) } });
     if (!existing) {
       res.status(404).json({ error: 'Staff member not found' });
       return;
@@ -176,6 +182,14 @@ export const updateStaff = async (
     const bad = await checkUser(req.gymId, userId);
     if (bad) {
       res.status(404).json({ error: bad });
+      return;
+    }
+    // Moving someone to another branch is the owner's call, not a pinned desk's.
+    const branchId = req.body.branchId && !req.branchPinned
+      ? await chosenBranch(req, req.body.branchId)
+      : undefined;
+    if (branchId === null) {
+      res.status(404).json({ error: 'Branch not found' });
       return;
     }
 
@@ -190,6 +204,7 @@ export const updateStaff = async (
         ...(userId !== undefined && { userId }),
         ...(notes !== undefined && { notes }),
         ...(isActive !== undefined && { isActive }),
+        ...(branchId && { branchId }),
       },
       select: staffSelect,
     });
@@ -225,7 +240,7 @@ export const removeStaff = async (
   const { id } = req.params;
   try {
     const existing = await prisma.staffMember.findFirst({
-      where: { id, gymId: req.gymId },
+      where: { id, gymId: req.gymId, ...inBranch(pinned(req)) },
       include: { _count: { select: { payments: true, adjustments: true } } },
     });
     if (!existing) {
@@ -285,6 +300,7 @@ export const getSheet = async (
     const staff = await prisma.staffMember.findMany({
       where: {
         gymId: req.gymId,
+        ...inBranch(req),
         // Nobody who had not joined yet; anyone who has left, only if they
         // were paid or given something this month.
         AND: [
@@ -367,7 +383,7 @@ export const createAdjustment = async (
   const { staffMemberId, kind, amount, notes } = req.body;
   const month = monthStart(req.body.month);
   try {
-    const person = await prisma.staffMember.findFirst({ where: { id: staffMemberId, gymId: req.gymId } });
+    const person = await prisma.staffMember.findFirst({ where: { id: staffMemberId, gymId: req.gymId, ...inBranch(pinned(req)) } });
     if (!person) {
       res.status(404).json({ error: 'Staff member not found' });
       return;
@@ -387,6 +403,7 @@ export const createAdjustment = async (
         ? await tx.expense.create({
           data: {
             gymId: req.gymId,
+            branchId: person.branchId,
             category: 'salaries',
             amount,
             spentOn: new Date(),
@@ -426,7 +443,7 @@ export const removeAdjustment = async (
   const { id } = req.params;
   try {
     const existing = await prisma.salaryAdjustment.findFirst({
-      where: { id, gymId: req.gymId },
+      where: { id, gymId: req.gymId, staffMember: inBranch(pinned(req)) },
       include: { staffMember: { select: { name: true } } },
     });
     if (!existing) {
@@ -472,7 +489,7 @@ export const pay = async (
   const month = monthStart(req.body.month);
   try {
     const person = await prisma.staffMember.findFirst({
-      where: { id: staffMemberId, gymId: req.gymId },
+      where: { id: staffMemberId, gymId: req.gymId, ...inBranch(pinned(req)) },
       include: {
         adjustments: { where: { month }, select: { kind: true, amount: true } },
         attendance: { where: { day: { gte: month, lte: monthEnd(month) } }, select: { day: true, status: true } },
@@ -494,6 +511,7 @@ export const pay = async (
         ? await tx.expense.create({
           data: {
             gymId: req.gymId,
+            branchId: person.branchId,
             category: 'salaries',
             amount: f.netPay,
             spentOn: new Date(),
@@ -548,7 +566,7 @@ export const getPayment = async (
 ): Promise<void> => {
   try {
     const payment = await prisma.salaryPayment.findFirst({
-      where: { id: req.params.id, gymId: req.gymId },
+      where: { id: req.params.id, gymId: req.gymId, staffMember: inBranch(pinned(req)) },
       select: {
         ...paymentSelect,
         staffMember: { select: { id: true, name: true, phone: true, role: true, joinedOn: true } },
@@ -582,7 +600,7 @@ export const removePayment = async (
   const { id } = req.params;
   try {
     const existing = await prisma.salaryPayment.findFirst({
-      where: { id, gymId: req.gymId },
+      where: { id, gymId: req.gymId, staffMember: inBranch(pinned(req)) },
       include: { staffMember: { select: { name: true } } },
     });
     if (!existing) {
