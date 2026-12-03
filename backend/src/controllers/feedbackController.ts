@@ -1,6 +1,7 @@
 import type { Response } from 'express';
 import prisma from '../db.js';
 import { audit } from '../services/audit.js';
+import { inBranch, mainBranchId, pinned } from '../services/branches.js';
 import { gymDay, gymDayBounds } from '../services/dates.js';
 import type { AuthedRequest } from '../types.js';
 import type { CreateFeedbackBody, FeedbackQuery, IdParam, UpdateFeedbackBody } from '../schemas.js';
@@ -12,6 +13,9 @@ import type { CreateFeedbackBody, FeedbackQuery, IdParam, UpdateFeedbackBody } f
  * Three stars or below, or anything with a comment, opens as something to
  * read and deal with; four or five stars alone are thanks and arrive resolved. Anonymous
  * feedback stores no member at all.
+ *
+ * Each piece belongs to the sender's home branch, so the inbox and the score
+ * follow the branch in use.
  */
 
 const include = {
@@ -26,8 +30,8 @@ const monthStart = (back: number, now = new Date()): Date => {
 };
 
 /** Average stars, the share that were happy (4–5), and how many, for a window. */
-const scoreFor = async (gymId: string, from: Date, to?: Date) => {
-  const where = { gymId, createdAt: { gte: from, ...(to && { lt: to }) } };
+const scoreFor = async (gymId: string, branch: { branchId?: string }, from: Date, to?: Date) => {
+  const where = { gymId, ...branch, createdAt: { gte: from, ...(to && { lt: to }) } };
   const [agg, happy] = await Promise.all([
     prisma.feedback.aggregate({ where, _avg: { rating: true }, _count: true }),
     prisma.feedback.count({ where: { ...where, rating: { gte: 4 } } }),
@@ -48,7 +52,7 @@ export const list = async (
 ): Promise<void> => {
   try {
     const rows = await prisma.feedback.findMany({
-      where: { gymId: req.gymId, ...(req.query.status !== 'all' && { status: req.query.status }) },
+      where: { gymId: req.gymId, ...inBranch(req), ...(req.query.status !== 'all' && { status: req.query.status }) },
       include,
       orderBy: { createdAt: 'desc' },
       take: 300,
@@ -67,13 +71,14 @@ export const list = async (
 export const summary = async (req: AuthedRequest, res: Response): Promise<void> => {
   try {
     const thisMonth = monthStart(0);
+    const branch = inBranch(req);
     const [current, previous, open, byCategory] = await Promise.all([
-      scoreFor(req.gymId, thisMonth),
-      scoreFor(req.gymId, monthStart(1), thisMonth),
-      prisma.feedback.count({ where: { gymId: req.gymId, status: 'open' } }),
+      scoreFor(req.gymId, branch, thisMonth),
+      scoreFor(req.gymId, branch, monthStart(1), thisMonth),
+      prisma.feedback.count({ where: { gymId: req.gymId, ...branch, status: 'open' } }),
       prisma.feedback.groupBy({
         by: ['category'],
-        where: { gymId: req.gymId, createdAt: { gte: thisMonth } },
+        where: { gymId: req.gymId, ...branch, createdAt: { gte: thisMonth } },
         _avg: { rating: true },
         _count: true,
         orderBy: { _count: { category: 'desc' } },
@@ -102,7 +107,7 @@ export const update = async (
 ): Promise<void> => {
   const { status, response } = req.body;
   try {
-    const existing = await prisma.feedback.findFirst({ where: { id: req.params.id, gymId: req.gymId } });
+    const existing = await prisma.feedback.findFirst({ where: { id: req.params.id, gymId: req.gymId, ...inBranch(pinned(req)) } });
     if (!existing) {
       res.status(404).json({ error: 'Feedback not found' });
       return;
@@ -139,6 +144,11 @@ export const update = async (
 const memberIdOf = async (userId: string): Promise<string | null> =>
   (await prisma.user.findUnique({ where: { id: userId }, select: { memberId: true } }))?.memberId ?? null;
 
+/** The member's home branch, or the gym's main branch for a member with none. */
+const homeBranchOf = async (gymId: string, memberId: string): Promise<string> =>
+  (await prisma.member.findUnique({ where: { id: memberId }, select: { branchId: true } }))?.branchId
+  ?? (await mainBranchId(gymId));
+
 export const createMine = async (
   req: AuthedRequest<Record<string, string>, unknown, CreateFeedbackBody>,
   res: Response,
@@ -154,9 +164,11 @@ export const createMine = async (
     // Anything lukewarm or worse, or anything with words, waits for someone
     // at the gym to read it.
     const needsAction = rating <= 3 || !!message;
+    const branchId = await homeBranchOf(req.gymId, memberId);
     const row = await prisma.feedback.create({
       data: {
         gymId: req.gymId,
+        branchId,
         memberId: anonymous ? null : memberId,
         rating,
         category,

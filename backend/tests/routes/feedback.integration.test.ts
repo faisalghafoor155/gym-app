@@ -77,4 +77,43 @@ describe('feedback', () => {
     const [row] = await prisma.feedback.findMany({ where: { gymId: owner.gymId, status: 'open' } });
     expect((await api().put(`/api/feedback/${row!.id}`).set('Cookie', other.cookie).send({ status: 'resolved' })).status).toBe(404);
   });
+
+  it("files feedback under the sender's home branch and lists and scores per branch", async () => {
+    const owner = await makeGym();
+    const main = (await api().get('/api/branches').set('Cookie', owner.cookie)).body.branches[0].id as string;
+    const dha = (await api().post('/api/branches').set('Cookie', owner.cookie).send({ name: 'DHA' })).body.id as string;
+
+    const atMain = await asMember(owner.gymId);
+    await prisma.member.update({ where: { id: atMain.member.id }, data: { branchId: main } });
+    const atDha = await asMember(owner.gymId);
+    await prisma.member.update({ where: { id: atDha.member.id }, data: { branchId: dha } });
+
+    await send(atMain.cookie, { rating: 5 });
+    const complaint = await send(atDha.cookie, { rating: 1, message: 'Treadmill broken', anonymous: true });
+    expect(await prisma.feedback.findUniqueOrThrow({ where: { id: complaint.body.id } }))
+      .toMatchObject({ branchId: dha, memberId: null });
+
+    const inbox = (branch?: string, cookie = owner.cookie) => {
+      const r = api().get('/api/feedback?status=all').set('Cookie', cookie);
+      return branch ? r.set('X-Branch-Id', branch) : r;
+    };
+    expect((await inbox()).body).toHaveLength(2);
+    expect((await inbox(main)).body.map((f: { rating: number }) => f.rating)).toEqual([5]);
+    expect((await inbox(dha)).body.map((f: { rating: number }) => f.rating)).toEqual([1]);
+
+    const summary = await api().get('/api/feedback/summary').set('Cookie', owner.cookie).set('X-Branch-Id', main);
+    expect(summary.body).toMatchObject({ thisMonth: { count: 1, average: 5 }, open: 0 });
+
+    // A manager placed at the main branch neither sees nor answers DHA's complaints.
+    const manager = await addUser(owner.gymId, { staffPermission: 'manager' });
+    await prisma.user.update({ where: { id: manager.userId }, data: { branchId: main } });
+    expect((await inbox(dha, manager.cookie)).body.map((f: { rating: number }) => f.rating)).toEqual([5]);
+    const answer = await api().put(`/api/feedback/${complaint.body.id}`).set('Cookie', manager.cookie).send({ status: 'resolved' });
+    expect(answer.status).toBe(404);
+
+    // Closing DHA moves its feedback to the main branch rather than losing it.
+    await prisma.member.update({ where: { id: atDha.member.id }, data: { branchId: main } });
+    expect((await api().delete(`/api/branches/${dha}`).set('Cookie', owner.cookie)).status).toBe(204);
+    expect((await prisma.feedback.findUniqueOrThrow({ where: { id: complaint.body.id } })).branchId).toBe(main);
+  });
 });

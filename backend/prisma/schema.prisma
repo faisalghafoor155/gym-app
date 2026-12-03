@@ -1984,15 +1984,20 @@ model Feedback {
   response     String?
   resolvedAt   DateTime?
   resolvedById String?
+  /// The member's home branch when they sent it, so each branch reads, and is
+  /// scored on, what was said about it. Kept for anonymous feedback too.
+  branchId     String?
 
   createdAt DateTime @default(now())
 
   gym        Gym     @relation(fields: [gymId], references: [id])
   member     Member? @relation(fields: [memberId], references: [id], onDelete: SetNull)
   resolvedBy User?   @relation("FeedbackResolvedBy", fields: [resolvedById], references: [id], onDelete: SetNull)
+  branch     Branch? @relation(fields: [branchId], references: [id], onDelete: SetNull)
 
   @@index([gymId, status])
   @@index([gymId, createdAt])
+  @@index([gymId, branchId])
   @@index([memberId])
 }
 
@@ -2022,6 +2027,7 @@ model Branch {
   leads        Lead[]
   staffMembers StaffMember[]
   equipment    Equipment[]
+  feedback     Feedback[]
 
   @@index([gymId])
 }
